@@ -99,10 +99,13 @@ const ts = (s) => { const m = Math.floor(s / 60), r = s - m * 60; return `${Stri
 const viewUrl = (v) => api.apiURL(`/view?${new URLSearchParams({ filename: v.filename, subfolder: v.subfolder || "", type: v.type || "output", t: String(v.mtime || "") })}`);
 const inputUrl = (name) => api.apiURL(`/view?${new URLSearchParams({ filename: name, type: "input" })}`);
 
-async function upload(accept) {
-  const inp = document.createElement("input");
-  inp.type = "file"; inp.accept = accept;
-  const file = await new Promise((res) => { inp.onchange = () => res(inp.files[0]); inp.click(); });
+async function upload(accept, given) {
+  let file = given;
+  if (!file) {
+    const inp = document.createElement("input");
+    inp.type = "file"; inp.accept = accept;
+    file = await new Promise((res) => { inp.onchange = () => res(inp.files[0]); inp.click(); });
+  }
   if (!file) return null;
   const body = new FormData();
   body.append("image", file);
@@ -338,15 +341,28 @@ class Desk {
     const root = document.createElement("div");
     root.className = "h3d";
     stopEvents(root);
+    root.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); });
+    root.addEventListener("drop", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const files = [...(e.dataTransfer?.files || [])].filter((f) => f.type.startsWith("image/"));
+      if (!files.length) return;
+      (async () => {
+        const s = this.sb.segments[this.sel];
+        const target = Array.isArray(s?.refs) ? s.refs : this.sb.refs;
+        for (const f of files) { const n = await upload("image/*", f); if (n) target.push(n); }
+        this.save(); this.render();
+        this.msg(`Added ${files.length} reference image(s)` + (target === this.sb.refs ? " to the project." : ` to segment ${this.sel + 1}.`));
+      })().catch((err) => this.msg(String(err)));
+    });
     root.innerHTML = `
       <div class="h3d-head"><span class="tot"></span><span class="ch"></span></div>
-      <details class="proj"><summary>⚙ Project: resolution, references, voice, master audio</summary><div class="h3d-box">
+      <details class="proj" open><summary>⚙ Project: resolution, reference images, voice, master audio</summary><div class="h3d-box">
         <div class="h3d-row"><label>resolution</label><select class="preset">${PRESETS.map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select>
           <input class="num pw" type="number" step="32" title="draft width"/>×<input class="num ph" type="number" step="32" title="draft height"/>
           <label>upscale</label><select class="scale"><option>1x</option><option>1.5x</option><option>2x</option></select>
           <label>steps</label><input class="num psteps" type="number" min="0" max="8" title="refine steps for every segment (0 = keep Chain Upscale's). A segment's own steps win."/></div>
         <div class="h3d-row"><label>reference images</label><select class="ris"><option value="match">match</option><option value="max">max (slow)</option></select>
-          <button class="small addref">+ image</button></div>
+          <button class="addref">+ add reference image</button><span class="hint"> (or drag image files onto this panel)</span></div>
         <div class="h3d-files prefs"></div>
         <div class="h3d-row"><label>voice references (up to 3, one per subject)</label><button class="small addvoice">+ voice</button></div>
         <div class="h3d-files pvoices"></div>
