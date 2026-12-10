@@ -2,39 +2,60 @@ import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 
 // H3 Director Desk: storyboard timeline for chained H3 long takes.
-// It drives H3 Motion Context's Load/Save clip_index widgets (the same widgets the Motion Context Chain node
-// writes), copies context_length / geiru_drop from the Motion Context node into itself, sets Chain Upscale's
-// upscale_steps per segment, and queues one segment at a time.
+// It drives H3 Motion Context's Load/Save clip_index widgets (the same widgets the Motion Context Chain node writes),
+// copies context_length / geiru_drop from the Motion Context node, sets Chain Upscale's scale and upscale_steps, keeps
+// every take of a segment as a version, and queues one segment at a time.
 
 const DESK = "H3DirectorDesk";
 const LOAD = "MiniMaxH3MotionContextLoadLatent";
 const SAVE = "MiniMaxH3MotionContextSaveLatent";
 const MC = "MiniMaxH3MotionContext";
 const UPSCALE = "MiniMaxH3ChainUpscale";
+const FPS = 24;
+
+const PRESETS = [
+  ["fast169", "Fast 16:9 · 960×544 → 1088p", 960, 544],
+  ["pro169", "Pro 16:9 · 1280×720 → 1440p", 1280, 720],
+  ["fast916", "Fast 9:16 · 544×960 → 1920 tall", 544, 960],
+  ["pro916", "Pro 9:16 · 720×1280 → 2560 tall", 720, 1280],
+  ["fast11", "Fast 1:1 · 736×736", 736, 736],
+  ["custom", "Custom", 0, 0],
+];
 
 const CSS = `
 .h3d{display:flex;flex-direction:column;gap:6px;color:#ddd;font:12px/1.35 sans-serif;width:100%;box-sizing:border-box;}
 .h3d-head{display:flex;justify-content:space-between;opacity:.8;font-size:11px;}
 .h3d-strip{display:flex;gap:3px;min-height:44px;overflow-x:auto;padding-bottom:2px;}
 .h3d-seg{position:relative;flex:0 0 auto;min-width:46px;border-radius:4px;padding:4px 5px;cursor:pointer;box-sizing:border-box;
-  border:2px solid transparent;background:#3a3a3a;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+  border:2px solid transparent;background:#3a3a3a;overflow:hidden;white-space:nowrap;}
 .h3d-seg .t{font-weight:600;font-size:11px;overflow:hidden;text-overflow:ellipsis;}
 .h3d-seg .d{font-size:10px;opacity:.8;}
 .h3d-seg.made{background:#29405f;} .h3d-seg.ok{background:#2f5a35;} .h3d-seg.stale{background:#6a5220;}
 .h3d-seg.run{background:#7a3d1d;} .h3d-seg.sel{border-color:#e8e8e8;}
+.h3d-seg .ic{position:absolute;right:3px;top:2px;font-size:10px;opacity:.9;}
 .h3d-add{flex:0 0 34px;border:1px dashed #666;border-radius:4px;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:18px;opacity:.7;}
-.h3d-row{display:flex;gap:6px;align-items:center;}
+.h3d-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;}
 .h3d-row label{opacity:.75;font-size:11px;}
-.h3d input,.h3d textarea{background:#1c1c1c;color:#ddd;border:1px solid #555;border-radius:4px;padding:4px;font:12px sans-serif;box-sizing:border-box;}
-.h3d input.name{flex:1;} .h3d input.num{width:64px;} .h3d input.seed{width:110px;}
-.h3d textarea{width:100%;min-height:150px;resize:vertical;font:11.5px/1.4 Consolas,monospace;}
+.h3d input,.h3d textarea,.h3d select{background:#1c1c1c;color:#ddd;border:1px solid #555;border-radius:4px;padding:3px 4px;font:12px sans-serif;box-sizing:border-box;}
+.h3d input.name{flex:1;min-width:120px;} .h3d input.num{width:62px;} .h3d input.seed{width:110px;}
+.h3d textarea{width:100%;min-height:170px;resize:vertical;font:11.5px/1.4 Consolas,monospace;}
 .h3d button{flex:1;cursor:pointer;border:1px solid #555;background:#2a2a2a;color:#ddd;border-radius:4px;padding:6px 4px;font:12px sans-serif;}
 .h3d button:hover{background:#3a3a3a;} .h3d button:disabled{opacity:.4;cursor:default;}
 .h3d button.go{border-color:#6f8bbd;background:#1f2a3a;color:#c5d4ee;}
 .h3d button.ok{border-color:#5e9a63;background:#1f3322;color:#cfe8d1;}
 .h3d button.small{flex:0 0 auto;padding:3px 8px;font-size:11px;}
+.h3d details{border:1px solid #444;border-radius:4px;padding:4px 6px;}
+.h3d summary{cursor:pointer;opacity:.85;font-size:11.5px;}
+.h3d-box{display:flex;flex-direction:column;gap:5px;margin-top:5px;}
+.h3d-files{display:flex;gap:4px;flex-wrap:wrap;align-items:center;}
+.h3d-file{position:relative;border:1px solid #555;border-radius:3px;font-size:10.5px;padding:2px 16px 2px 4px;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.h3d-file img{display:block;height:46px;max-width:80px;object-fit:cover;margin:-2px -16px -2px -4px;}
+.h3d-file .x{position:absolute;right:2px;top:0;cursor:pointer;opacity:.8;}
 .h3d-msg{min-height:15px;font-size:11px;opacity:.85;}
-.h3d video{width:100%;max-height:260px;background:#000;border-radius:4px;}
+.h3d-vids{display:flex;gap:4px;} .h3d-vids video{flex:1;min-width:0;max-height:260px;background:#000;border-radius:4px;}
+.h3d-ver{display:flex;gap:4px;flex-wrap:wrap;align-items:center;font-size:11px;}
+.h3d-ver span.v{border:1px solid #555;border-radius:3px;padding:1px 6px;cursor:pointer;}
+.h3d-ver span.v.on{border-color:#e0b04a;color:#e0b04a;}
 `;
 
 let cssDone = false;
@@ -45,13 +66,11 @@ function css() {
   s.textContent = CSS;
   document.head.appendChild(s);
 }
-
 function stopEvents(el) {
-  for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick", "contextmenu", "wheel", "keydown"]) {
+  for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick", "contextmenu", "wheel", "keydown", "keyup"]) {
     el.addEventListener(t, (e) => e.stopPropagation());
   }
 }
-
 function nodesOf(graph) { return graph?._nodes || graph?.nodes || []; }
 function allNodes() {
   const out = [], seen = new Set();
@@ -72,37 +91,57 @@ function setW(node, name, value) {
   w.callback?.(value);
   return true;
 }
-
 const randSeed = () => Math.floor(Math.random() * 2 ** 32);
-const fmt = (s) => (Math.round(s * 10) / 10).toString().replace(/\.0$/, "") + " s";
+const fmt = (s) => (Math.round(s * 100) / 100).toString() + " s";
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const baseFrames = (sec) => 17 * Math.max(1, Math.round((sec * FPS - 5) / 17)) + 5;
+const ts = (s) => { const m = Math.floor(s / 60), r = s - m * 60; return `${String(m).padStart(2, "0")}:${r.toFixed(3).padStart(6, "0")}`; };
+const viewUrl = (v) => api.apiURL(`/view?${new URLSearchParams({ filename: v.filename, subfolder: v.subfolder || "", type: v.type || "output", t: String(v.mtime || "") })}`);
+const inputUrl = (name) => api.apiURL(`/view?${new URLSearchParams({ filename: name, type: "input" })}`);
+
+async function upload(accept) {
+  const inp = document.createElement("input");
+  inp.type = "file"; inp.accept = accept;
+  const file = await new Promise((res) => { inp.onchange = () => res(inp.files[0]); inp.click(); });
+  if (!file) return null;
+  const body = new FormData();
+  body.append("image", file);
+  body.append("type", "input");
+  const r = await api.fetchApi("/upload/image", { method: "POST", body });
+  if (r.status !== 200) throw new Error(`upload failed (${r.status})`);
+  const j = await r.json();
+  return j.subfolder ? `${j.subfolder}/${j.name}` : j.name;
+}
 
 class Desk {
   constructor(node) {
     this.node = node;
     this.sel = 0;
-    this.status = { clips: [], videos: {} };
+    this.status = { clips: [], videos: {}, versions: {} };
     this.running = null;
-    this.okSet = new Set();
+    this.auto = false;
+    this.compare = null;
     this.build();
     this.load();
-    // the storyboard widget can be filled after the node is made (API json, paste, undo): follow it
     this.timer = setInterval(() => {
       const v = widget(this.node, "storyboard")?.value;
       if (v != null && v !== this.lastSaved) this.load();
     }, 800);
   }
 
-  // ---- storyboard (kept in the hidden `storyboard` widget so it saves with the workflow) ----
+  // ---------------- storyboard (kept in the hidden `storyboard` widget so it saves with the workflow)
   load() {
     try {
       const d = JSON.parse(widget(this.node, "storyboard")?.value || "{}");
       this.sb = Array.isArray(d) ? { segments: d } : (d && typeof d === "object" ? d : { segments: [] });
     } catch (e) { this.sb = { segments: [] }; }
-    if (!Array.isArray(this.sb.segments)) this.sb.segments = [];
-    this.sb.segments = this.sb.segments || [];
-    if (!this.sb.segments.length) this.sb.segments.push(this.blank());
-    this.okSet = new Set(this.sb.approved || []);
-    this.sel = Math.min(this.sel, this.sb.segments.length - 1);
+    const sb = this.sb;
+    if (!Array.isArray(sb.segments)) sb.segments = [];
+    if (!sb.segments.length) sb.segments.push(this.blank());
+    sb.width ??= 960; sb.height ??= 544; sb.preset ??= "fast169"; sb.scale ??= "2x";
+    sb.refs ??= []; sb.voice ??= ""; sb.master_audio ??= ""; sb.master_offset ??= 0; sb.ref_image_size ??= "match";
+    this.okSet = new Set(sb.approved || []);
+    this.sel = Math.min(this.sel, sb.segments.length - 1);
     this.save();
     this.render();
     this.refresh();
@@ -113,9 +152,10 @@ class Desk {
     if (w) { w.value = JSON.stringify(this.sb, null, 1); this.lastSaved = w.value; }
     app.graph?.setDirtyCanvas?.(true, true);
   }
-  blank() { return { name: "", seconds: 10, seed: randSeed(), steps: 0, prompt: "" }; }
+  blank() { return { name: "", seconds: 10, seed: randSeed(), steps: 0, prompt: "", voice: "default", lock: "off" }; }
+  seg() { return this.sb.segments[this.sel]; }
 
-  // ---- the Motion Context nodes this desk drives ----
+  // ---------------- the nodes this desk drives
   pair() {
     const loads = byClass(LOAD), saves = byClass(SAVE);
     if (loads.length !== 1 || saves.length !== 1) return null;
@@ -123,83 +163,171 @@ class Desk {
   }
   chain() {
     const p = this.pair();
-    const prefix = String(widget(p?.save, "filename_prefix")?.value || "");
-    const i = prefix.replace(/\\/g, "/").lastIndexOf("/");
-    return i > 0 ? prefix.slice(0, i) : (widget(p?.load, "latent_path")?.value || "");
+    const prefix = String(widget(p?.save, "filename_prefix")?.value || "").replace(/\\/g, "/");
+    const i = prefix.lastIndexOf("/");
+    return i > 0 ? prefix.slice(0, i) : String(widget(p?.load, "latent_path")?.value || "");
   }
   upscaleFolder() { return String(widget(byClass(UPSCALE)[0], "output_folder")?.value || ""); }
+  ctx() { return (widget(byClass(MC)[0], "context_length")?.value ?? widget(this.node, "context_length")?.value ?? 39) | 0; }
+  held(i) { return i <= 1 ? 0 : this.ctx(); }                       // previous clip's frames at the head
+  kept(i, sec) { return baseFrames(+sec || 5) - (i <= 1 ? 0 : 5); }   // frames it adds to the movie
+  made_len(i, sec) { return baseFrames(+sec || 5) + (i <= 1 ? 0 : this.ctx() - 5) + 17; }
 
   async refresh() {
     const chain = this.chain();
-    if (!chain) { this.status = { clips: [], videos: {} }; this.render(); return; }
-    try {
-      const q = new URLSearchParams({ chain, upscale_folder: this.upscaleFolder() });
-      const r = await api.fetchApi(`/h3_director/status?${q}`);
-      this.status = await r.json();
-    } catch (e) { /* server busy: keep the old status */ }
+    if (chain) {
+      try {
+        const r = await api.fetchApi(`/h3_director/status?${new URLSearchParams({ chain, upscale_folder: this.upscaleFolder() })}`);
+        this.status = await r.json();
+      } catch (e) { /* busy */ }
+    }
     this.render();
   }
   made(i) { return this.status.clips.some((c) => c.index === i); }
   video(i) { return this.status.videos?.[i]; }
+  versions(i) { return this.status.versions?.[i] || []; }
+  async post(body) {
+    const r = await api.fetchApi("/h3_director/version", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chain: this.chain(), upscale_folder: this.upscaleFolder(), ...body }) });
+    const j = await r.json();
+    if (j.error) throw new Error(j.error);
+    return j;
+  }
 
-  // ---- actions ----
+  // ---------------- actions
   async generate(i, reroll) {
-    const segs = this.sb.segments;
-    const seg = segs[i - 1];
-    const p = this.pair();
+    const segs = this.sb.segments, seg = segs[i - 1], p = this.pair();
     if (!p) return this.msg("Need exactly one H3 Motion Context Load Latent and one Save Latent in the workflow.");
     if (!seg?.prompt?.trim()) return this.msg(`Segment ${i} has no prompt yet.`);
     if (i > 1 && !this.made(i - 1)) return this.msg(`Make segment ${i - 1} first: segment ${i} continues from it.`);
     const later = this.status.clips.filter((c) => c.index > i).map((c) => c.index);
-    if (later.length && !confirm(`Segments ${later.join(", ")} were made after segment ${i}. ` +
-        `Remaking ${i} leaves them continuing from the old version (they will need remaking too). Go on?`)) return;
+    if (!this.auto && later.length && !confirm(`Segments ${later.join(", ")} were made after segment ${i}. ` +
+        `Remaking ${i} leaves them continuing from the old take (remake them too). Go on?`)) return;
+    if (this.made(i)) {                                   // keep the current take as a version
+      try { await this.post({ action: "archive", index: i, seed: seg.seed }); } catch (e) { this.msg("Could not keep the old take: " + e.message); }
+    }
     if (reroll) seg.seed = randSeed();
     for (const k of later.concat([i])) this.okSet.delete(k);
-    // keep this desk's length maths in step with Motion Context
     const mc = byClass(MC)[0];
     if (mc) {
-      const ctx = widget(mc, "context_length")?.value;
-      const gd = widget(mc, "geiru_drop")?.value;
-      if (ctx != null) setW(this.node, "context_length", ctx | 0);
+      const c = widget(mc, "context_length")?.value, gd = widget(mc, "geiru_drop")?.value;
+      if (c != null) setW(this.node, "context_length", c | 0);
       if (gd != null) setW(this.node, "geiru_drop", !!gd);
     }
     setW(p.load, "clip_index", i - 1);
     setW(p.save, "clip_index", i);
     const up = byClass(UPSCALE)[0];
-    if (up && seg.steps > 0) setW(up, "upscale_steps", seg.steps | 0);
+    if (up) {
+      setW(up, "scale", this.sb.scale || "2x");
+      if (seg.steps > 0) setW(up, "upscale_steps", seg.steps | 0);
+      else if (this.sb.steps > 0) setW(up, "upscale_steps", this.sb.steps | 0);
+    }
     this.save();
     this.running = i;
+    this.compare = null;
     this.render();
     this.msg(`${reroll ? "Re-rolling" : "Making"} segment ${i} (seed ${seg.seed})…`);
-    try { await app.queuePrompt(0, 1); } catch (e) { this.running = null; this.msg("Queue failed: " + e); this.render(); }
+    try { await app.queuePrompt(0, 1); }
+    catch (e) { this.running = null; this.auto = false; this.msg("Queue failed: " + e); this.render(); }
   }
   approve(i) {
     if (!this.made(i)) return this.msg(`Segment ${i} is not made yet.`);
     this.okSet.add(i);
-    if (i >= this.sb.segments.length) this.sb.segments.push(this.blank());
-    this.sel = i;                      // the next segment
-    this.save();
-    this.render();
-    this.msg(`Segment ${i} approved. Write segment ${i + 1}, then Make it.`);
-    this.ta?.focus();
-  }
-  add() { this.sb.segments.push(this.blank()); this.sel = this.sb.segments.length - 1; this.save(); this.render(); }
-  remove(i) {
-    if (this.sb.segments.length <= 1) return;
-    if (this.made(i) && !confirm(`Segment ${i} was already made. Remove it from the storyboard anyway?`)) return;
-    this.sb.segments.splice(i - 1, 1);
-    this.sel = Math.max(0, Math.min(this.sel, this.sb.segments.length - 1));
+    if (i >= this.sb.segments.length && !this.auto) this.sb.segments.push(this.blank());
+    this.sel = Math.min(i, this.sb.segments.length - 1);
     this.save(); this.render();
+    this.msg(`Segment ${i} approved.` + (this.auto ? "" : ` Write segment ${i + 1}, then Make it.`));
   }
-  done(ok) {
+  async makeAll() {
+    const next = this.sb.segments.findIndex((s, k) => !this.made(k + 1)) + 1;
+    if (!next) return this.msg("Every segment is made.");
+    this.auto = true;
+    this.sel = next - 1;
+    await this.generate(next, false);
+  }
+  async done(ok) {
     if (this.running == null) return;
     const i = this.running;
     this.running = null;
-    this.msg(ok ? `Segment ${i} is done: watch it below, then Approve or Re-roll.` : `Segment ${i} stopped or failed.`);
+    await this.refresh();
+    if (i === "movie") { if (ok) this.play(this.status.videos?.movie); return this.msg(ok ? "Movie built." : "The movie stopped or failed."); }
+    if (!ok) { this.auto = false; return this.msg(`Segment ${i} stopped or failed.`); }
+    if (this.auto) {
+      this.approve(i);
+      const nxt = this.sb.segments[i];
+      if (nxt?.prompt?.trim()) { this.sel = i; return this.generate(i + 1, false); }
+      this.auto = false;
+      return this.msg(`Made up to segment ${i}.`);
+    }
+    this.msg(`Segment ${i} is done: watch it, then Approve or Re-roll.`);
+  }
+  async restore(i, ver) {
+    if (!confirm(`Use take ${ver.id} for segment ${i}? The current take is kept as a version.`)) return;
+    try {
+      await this.post({ action: "restore", index: i, version: ver.id, seed: this.sb.segments[i - 1].seed });
+      if (ver.seed != null) this.sb.segments[i - 1].seed = ver.seed;
+      this.compare = null; this.save();
+      const later = this.status.clips.filter((c) => c.index > i).map((c) => c.index);
+      this.msg(`Segment ${i} now uses take ${ver.id}.` + (later.length ? ` Remake ${later.join(", ")}: they continued from the other take.` : ""));
+    } catch (e) { this.msg("Restore failed: " + e.message); }
     this.refresh();
   }
+  async buildMovie() {
+    // the same request H3 Chain Upscale's Create movie button sends: only that node and what feeds it,
+    // with make_movie on and no latent_path, so nothing is drafted and no clip is upscaled again
+    const up = byClass(UPSCALE)[0];
+    if (!up) return this.msg("No H3 Chain Upscale node in the workflow.");
+    const missing = this.sb.segments.map((s, k) => k + 1).filter((i) => !this.video(i));
+    if (missing.length) return this.msg(`Segments ${missing.join(", ")} have no upscaled clip yet.`);
+    try {
+      const p = await app.graphToPrompt();
+      const out = p?.output || {};
+      const key = Object.keys(out).find((k) => out[k]?.class_type === UPSCALE);
+      const keep = {}, todo = [key];
+      while (todo.length) {
+        const id = todo.pop();
+        if (keep[id] || !out[id]) continue;
+        const spec = { ...out[id], inputs: { ...out[id].inputs } };
+        if (id === key) { delete spec.inputs.latent_path; spec.inputs.make_movie = true; spec.inputs.run_upscale = true; }
+        keep[id] = spec;
+        for (const v of Object.values(spec.inputs)) if (Array.isArray(v) && v.length === 2 && out[String(v[0])]) todo.push(String(v[0]));
+      }
+      this.running = "movie"; this.render();
+      this.msg("Building the movie…");
+      await api.queuePrompt(0, { output: keep, workflow: p.workflow });
+    } catch (e) { this.running = null; this.msg("Could not queue the movie: " + (e?.message || e)); this.render(); }
+  }
+  template() {
+    const i = this.sel + 1, s = this.seg(), h = this.held(i) / FPS;
+    const L = this.made_len(i, s.seconds) / FPS, end = L - 17 / FPS;
+    const head = i === 1
+      ? `summary:\n[reference generation] A ${Math.round(L)}-second cinematic ONE CONTINUOUS shot, no cuts: …\n`
+      : `summary:\n[reference generation] A ${Math.round(L)}-second slice of ONE CONTINUOUS shot, already in progress, no cuts: …\n`;
+    const open = i === 1
+      ? `Beat 1 (00:00.000-…): …\n`
+      : `The video opens already in progress, the camera keeping the same distance, height and framing as the moment before.\n` +
+        `Beat 1 (00:00.000-${ts(h)}): exactly continuing the previous motion, nothing new happens.\nBeat 2 (${ts(h)}-…): …\n`;
+    const t = head + `retention_analysis:\n…\ndetailed_description:\nONE continuous smooth shot, never cutting, never zooming.\n` + open +
+      `Final beat (${ts(end - 0.6)}-${ts(L)}): keeps going at the same pace, nothing new happens.\n` +
+      `overall_soundscape:\n… (environment sound only; nobody speaks unless a line is written here)\nnon_diegetic_music:\nNone. No music at all.`;
+    const s2 = this.seg();
+    if (s2.prompt?.trim() && !confirm("Replace this segment's prompt with the template?")) return;
+    s2.prompt = t; this.save(); this.render();
+  }
+  async fitToAudio() {
+    const s = this.seg();
+    const file = s.lock === "file" ? s.lock_file : this.sb.master_audio;
+    if (!file) return this.msg("Set the audio file first.");
+    const r = await api.fetchApi(`/h3_director/audio_info?${new URLSearchParams({ file })}`);
+    const j = await r.json();
+    if (j.error) return this.msg(j.error);
+    const left = j.seconds - (s.lock === "file" ? +s.lock_start || 0 : 0) + (this.sel > 0 ? 5 / FPS : 0);
+    s.seconds = Math.max(1, Math.min(15, Math.round(left * 100) / 100));
+    this.save(); this.render();
+    this.msg(`Segment length set to ${fmt(s.seconds)} (audio ${fmt(j.seconds)}` + (left > 15 ? "; capped at 15 s" : "") + ").");
+  }
 
-  // ---- UI ----
+  // ---------------- UI
   msg(t) { if (this.msgEl) this.msgEl.textContent = t; }
   build() {
     css();
@@ -208,52 +336,118 @@ class Desk {
     stopEvents(root);
     root.innerHTML = `
       <div class="h3d-head"><span class="tot"></span><span class="ch"></span></div>
+      <details class="proj"><summary>⚙ Project: resolution, references, voice, master audio</summary><div class="h3d-box">
+        <div class="h3d-row"><label>resolution</label><select class="preset">${PRESETS.map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select>
+          <input class="num pw" type="number" step="32" title="draft width"/>×<input class="num ph" type="number" step="32" title="draft height"/>
+          <label>upscale</label><select class="scale"><option>1x</option><option>1.5x</option><option>2x</option></select>
+          <label>steps</label><input class="num psteps" type="number" min="0" max="8" title="refine steps for every segment (0 = keep Chain Upscale's). A segment's own steps win."/></div>
+        <div class="h3d-row"><label>reference images</label><select class="ris"><option value="match">match</option><option value="max">max (slow)</option></select>
+          <button class="small addref">+ image</button></div>
+        <div class="h3d-files prefs"></div>
+        <div class="h3d-row"><label>voice reference</label><span class="h3d-files pvoice"></span><button class="small setvoice">set…</button></div>
+        <div class="h3d-row"><label>master audio (lip sync)</label><span class="h3d-files pmaster"></span><button class="small setmaster">set…</button>
+          <label>offset</label><input class="num moff" type="number" step="0.01" title="seconds into the file where segment 1 starts"/></div>
+      </div></details>
       <div class="h3d-strip"></div>
       <div class="h3d-row">
-        <label>#</label><span class="idx" style="min-width:18px"></span>
+        <label>#</label><span class="idx" style="min-width:16px"></span>
         <input class="name" placeholder="segment name"/>
-        <label>sec</label><input class="num sec" type="number" min="1" max="15" step="0.5"/>
-        <label>steps</label><input class="num steps" type="number" min="0" max="8" step="1" title="refine steps for this segment (0 = keep Chain Upscale's)"/>
+        <label>sec</label><input class="num sec" type="number" min="1" max="15" step="0.25"/>
+        <label>steps</label><input class="num steps" type="number" min="0" max="8" title="refine steps for this segment (0 = project setting)"/>
       </div>
-      <div class="h3d-row"><label>seed</label><input class="seed" type="number"/>
-        <button class="small dice" title="new random seed">🎲</button><span style="flex:1"></span>
+      <div class="h3d-row"><label>seed</label><input class="seed" type="number"/><button class="small dice" title="new random seed">🎲</button>
+        <span class="frames" style="opacity:.7;font-size:11px"></span><span style="flex:1"></span>
+        <button class="small tpl" title="insert a prompt skeleton with this segment's beat times">template</button>
         <button class="small up" title="move left">◀</button><button class="small down" title="move right">▶</button>
         <button class="small del" title="remove segment">✕</button></div>
-      <textarea placeholder="Prompt for this segment. From segment 2 on, start with 'already in progress' and keep the first 1.6 s as the held end of the previous segment."></textarea>
+      <details class="segx"><summary>Segment references, voice and audio lock</summary><div class="h3d-box">
+        <div class="h3d-row"><label><input type="checkbox" class="ownrefs"/> own reference images</label><button class="small addsref">+ image</button></div>
+        <div class="h3d-files srefs"></div>
+        <div class="h3d-row"><label>voice</label><select class="svoice"><option value="default">project voice</option><option value="none">none</option><option value="file">own file…</option></select>
+          <span class="h3d-files svfile"></span></div>
+        <div class="h3d-row"><label>audio lock</label><select class="slock"><option value="off">off</option><option value="master">master audio (by timeline)</option><option value="file">own file</option></select>
+          <span class="h3d-files slfile"></span><label class="lsl">start</label><input class="num lstart" type="number" step="0.01"/>
+          <button class="small fit" title="set this segment's seconds to the audio length">fit length</button></div>
+        <div class="lockinfo" style="opacity:.7;font-size:11px"></div>
+      </div></details>
+      <textarea placeholder="Prompt for this segment. From segment 2 on, keep the first beat as the held end of the previous segment (template)."></textarea>
       <div class="h3d-row"><button class="go make">▶ Make</button><button class="reroll">🎲 Re-roll</button><button class="ok approve">✓ Approve → next</button></div>
+      <div class="h3d-row"><button class="small all">⏩ Make all remaining</button><button class="small stop">■ Stop</button><span style="flex:1"></span>
+        <button class="small movie">🎬 Build movie</button><button class="small pmovie">Play movie</button><button class="small ref">↻</button></div>
       <div class="h3d-msg"></div>
-      <video controls playsinline></video>
-      <div class="h3d-row"><button class="small imp">Import JSON</button><button class="small exp">Copy JSON</button>
-        <span style="flex:1"></span><button class="small mov">Play movie</button><button class="small ref">↻</button></div>`;
+      <div class="h3d-ver"></div>
+      <div class="h3d-vids"><video class="v1" controls playsinline></video><video class="v2" controls playsinline></video></div>
+      <div class="h3d-row"><button class="small imp">Import JSON</button><button class="small exp">Copy JSON</button></div>`;
     const $ = (s) => root.querySelector(s);
-    this.strip = $(".h3d-strip"); this.msgEl = $(".h3d-msg"); this.ta = $("textarea"); this.vid = $("video");
-    this.vid.style.display = "none";
-    const seg = () => this.sb.segments[this.sel];
-    $(".name").oninput = (e) => { seg().name = e.target.value; this.save(); this.renderStrip(); };
-    $(".sec").oninput = (e) => { seg().seconds = Math.max(1, Math.min(15, +e.target.value || 5)); this.save(); this.renderStrip(); };
-    $(".steps").oninput = (e) => { seg().steps = Math.max(0, +e.target.value | 0); this.save(); };
-    $(".seed").oninput = (e) => { seg().seed = +e.target.value | 0; this.save(); };
-    $(".dice").onclick = () => { seg().seed = randSeed(); this.save(); this.render(); };
-    this.ta.oninput = (e) => { seg().prompt = e.target.value; this.save(); };
+    this.$ = $;
+    this.root = root;
+    this.strip = $(".h3d-strip"); this.msgEl = $(".h3d-msg"); this.ta = $("textarea");
+    this.v1 = $(".v1"); this.v2 = $(".v2"); this.v2.style.display = "none";
+    const S = () => this.seg(), sv = () => { this.save(); this.render(); };
+    const guard = (fn) => async (e) => { try { await fn(e); } catch (err) { this.msg(String(err.message || err)); } };
+    // project
+    $(".preset").onchange = (e) => {
+      const p = PRESETS.find((x) => x[0] === e.target.value);
+      this.sb.preset = p[0];
+      if (p[2]) { this.sb.width = p[2]; this.sb.height = p[3]; }
+      sv();
+      if (this.status.clips.length) this.msg("This chain already has clips at the old size: give Save Latent a new folder for the new size.");
+    };
+    $(".pw").onchange = (e) => { this.sb.width = +e.target.value | 0; this.sb.preset = "custom"; sv(); };
+    $(".ph").onchange = (e) => { this.sb.height = +e.target.value | 0; this.sb.preset = "custom"; sv(); };
+    $(".scale").onchange = (e) => { this.sb.scale = e.target.value; sv(); };
+    $(".psteps").onchange = (e) => { this.sb.steps = Math.max(0, +e.target.value | 0); sv(); };
+    $(".ris").onchange = (e) => { this.sb.ref_image_size = e.target.value; sv(); };
+    $(".addref").onclick = guard(async () => { const n = await upload("image/*"); if (n) { this.sb.refs.push(n); sv(); } });
+    $(".setvoice").onclick = guard(async () => { const n = await upload("audio/*"); if (n) { this.sb.voice = n; sv(); } });
+    $(".setmaster").onclick = guard(async () => { const n = await upload("audio/*"); if (n) { this.sb.master_audio = n; sv(); } });
+    $(".moff").onchange = (e) => { this.sb.master_offset = +e.target.value || 0; sv(); };
+    // segment
+    $(".name").oninput = (e) => { S().name = e.target.value; this.save(); this.renderStrip(); };
+    $(".sec").onchange = (e) => { S().seconds = Math.max(1, Math.min(15, +e.target.value || 5)); sv(); };
+    $(".steps").onchange = (e) => { S().steps = Math.max(0, +e.target.value | 0); this.save(); };
+    $(".seed").onchange = (e) => { S().seed = +e.target.value | 0; this.save(); };
+    $(".dice").onclick = () => { S().seed = randSeed(); sv(); };
+    $(".tpl").onclick = () => this.template();
+    this.ta.oninput = (e) => { S().prompt = e.target.value; this.save(); };
     $(".up").onclick = () => this.move(-1);
     $(".down").onclick = () => this.move(1);
     $(".del").onclick = () => this.remove(this.sel + 1);
+    $(".ownrefs").onchange = (e) => { S().refs = e.target.checked ? [...this.sb.refs] : null; sv(); };
+    $(".addsref").onclick = guard(async () => { const n = await upload("image/*"); if (n) { S().refs = [...(S().refs || []), n]; sv(); } });
+    $(".svoice").onchange = guard(async () => {
+      const v = $(".svoice").value;
+      if (v === "file") { const n = await upload("audio/*"); S().voice = n || "default"; } else S().voice = v;
+      sv();
+    });
+    $(".slock").onchange = guard(async () => {
+      const v = $(".slock").value;
+      S().lock = v;
+      if (v === "file" && !S().lock_file) { const n = await upload("audio/*"); if (n) S().lock_file = n; else S().lock = "off"; }
+      sv();
+      if (v === "master" && !this.sb.master_audio) this.msg("Set the master audio under ⚙ Project.");
+    });
+    $(".lstart").onchange = (e) => { S().lock_start = +e.target.value || 0; sv(); };
+    $(".fit").onclick = guard(() => this.fitToAudio());
+    // run
     $(".make").onclick = () => this.generate(this.sel + 1, false);
     $(".reroll").onclick = () => this.generate(this.sel + 1, true);
     $(".approve").onclick = () => this.approve(this.sel + 1);
+    $(".all").onclick = () => this.makeAll();
+    $(".stop").onclick = () => { this.auto = false; api.interrupt?.(); this.msg("Stopping…"); };
+    $(".movie").onclick = () => this.buildMovie();
+    $(".pmovie").onclick = () => { this.compare = null; this.play(this.status.videos?.movie); };
     $(".ref").onclick = () => this.refresh();
-    $(".mov").onclick = () => this.play(this.status.videos?.movie);
     $(".exp").onclick = async () => { await navigator.clipboard.writeText(JSON.stringify(this.sb, null, 1)); this.msg("Storyboard copied."); };
     $(".imp").onclick = () => {
       const t = prompt("Paste a storyboard JSON ({\"segments\": [...]} or a list of segments):");
       if (!t) return;
-      try { const d = JSON.parse(t); this.sb = Array.isArray(d) ? { segments: d } : d; this.okSet = new Set(this.sb.approved || []);
-        this.sel = 0; this.save(); this.load(); this.msg(`Imported ${this.sb.segments.length} segments.`); }
-      catch (e) { this.msg("Not valid JSON: " + e.message); }
+      try {
+        const d = JSON.parse(t);
+        widget(this.node, "storyboard").value = JSON.stringify(Array.isArray(d) ? { segments: d } : d);
+        this.sel = 0; this.load(); this.msg(`Imported ${this.sb.segments.length} segments.`);
+      } catch (e) { this.msg("Not valid JSON: " + e.message); }
     };
-    this.root = root;
-    this.els = { name: $(".name"), sec: $(".sec"), steps: $(".steps"), seed: $(".seed"), idx: $(".idx"), tot: $(".tot"), ch: $(".ch"),
-                 make: $(".make"), reroll: $(".reroll"), approve: $(".approve") };
   }
   move(d) {
     const s = this.sb.segments, j = this.sel + d;
@@ -261,29 +455,50 @@ class Desk {
     [s[this.sel], s[j]] = [s[j], s[this.sel]];
     this.sel = j; this.save(); this.render();
   }
-  play(v) {
-    if (!v) { this.vid.style.display = "none"; this.vid.removeAttribute("src"); return; }
-    const q = new URLSearchParams({ filename: v.filename, subfolder: v.subfolder, type: "output", t: String(v.mtime) });
-    const src = api.apiURL(`/view?${q}`);
-    if (this.vid.getAttribute("src") !== src) { this.vid.src = src; }
-    this.vid.style.display = "";
+  add() { this.sb.segments.push(this.blank()); this.sel = this.sb.segments.length - 1; this.save(); this.render(); this.ta.focus(); }
+  remove(i) {
+    if (this.sb.segments.length <= 1) return;
+    if (this.made(i) && !confirm(`Segment ${i} was already made. Remove it from the storyboard anyway?`)) return;
+    this.sb.segments.splice(i - 1, 1);
+    this.sel = Math.max(0, Math.min(this.sel, this.sb.segments.length - 1));
+    this.save(); this.render();
+  }
+  setVideo(el, v) {
+    if (!v) { el.removeAttribute("src"); el.style.display = "none"; return; }
+    const src = viewUrl(v);
+    if (el.getAttribute("src") !== src) el.src = src;
+    el.style.display = "";
+  }
+  play(v) { this.setVideo(this.v1, v); this.setVideo(this.v2, null); }
+  fileChip(name, onX, isImg) {
+    const d = document.createElement("span");
+    d.className = "h3d-file";
+    d.title = name;
+    d.innerHTML = isImg ? `<img src="${inputUrl(name)}"/>` : esc(name.split("/").pop());
+    if (onX) { const x = document.createElement("span"); x.className = "x"; x.textContent = "×"; x.onclick = onX; d.appendChild(x); }
+    return d;
+  }
+  fill(box, names, onRemove, isImg) {
+    box.innerHTML = "";
+    (names || []).forEach((n, k) => n && box.appendChild(this.fileChip(n, () => onRemove(k), isImg)));
   }
   renderStrip() {
     const segs = this.sb.segments;
-    const total = segs.reduce((a, s) => a + (+s.seconds || 0), 0);
-    this.els.tot.textContent = `${segs.length} segments · ${fmt(total)}`;
-    this.els.ch.textContent = this.chain() ? `chain: ${this.chain()}` : "no Motion Context Save Latent found";
+    const total = segs.reduce((a, s, k) => a + this.kept(k + 1, s.seconds), 0) / FPS;
+    this.$(".tot").textContent = `${segs.length} segments · ${fmt(total)} · ${this.sb.width}×${this.sb.height} ×${(this.sb.scale || "2x").replace("x", "")}`;
+    this.$(".ch").textContent = this.chain() ? `chain: ${this.chain()}` : "no Motion Context Save Latent found";
     this.strip.innerHTML = "";
     segs.forEach((s, k) => {
-      const i = k + 1, el = document.createElement("div");
-      const made = this.made(i);
-      const stale = made && this.status.clips.some((c) => c.index < i && c.mtime > this.status.clips.find((x) => x.index === i).mtime);
-      el.className = "h3d-seg" + (this.running === i ? " run" : this.okSet.has(i) ? " ok" : stale ? " stale" : made ? " made" : "") +
-                     (k === this.sel ? " sel" : "");
+      const i = k + 1, el = document.createElement("div"), made = this.made(i);
+      const mine = this.status.clips.find((x) => x.index === i);
+      const stale = made && this.status.clips.some((c) => c.index < i && c.mtime > mine.mtime);
+      el.className = "h3d-seg" + (this.running === i ? " run" : this.okSet.has(i) ? " ok" : stale ? " stale" : made ? " made" : "") + (k === this.sel ? " sel" : "");
       el.style.width = `${Math.max(46, (+s.seconds || 1) * 14)}px`;
-      el.title = `${i}. ${s.name || ""}\n${this.running === i ? "running" : this.okSet.has(i) ? "approved" : stale ? "older than the segment before it: remake" : made ? "made, not approved" : "not made"}`;
-      el.innerHTML = `<div class="t">${i}. ${(s.name || "").replace(/</g, "&lt;")}</div><div class="d">${fmt(+s.seconds || 0)}${this.okSet.has(i) ? " ✓" : ""}</div>`;
-      el.onclick = () => { this.sel = k; this.render(); };
+      const state = this.running === i ? "running" : this.okSet.has(i) ? "approved" : stale ? "older than the segment before it: remake" : made ? "made, not approved" : "not made";
+      const icons = (s.lock && s.lock !== "off" ? "🔒" : "") + (s.voice && s.voice !== "default" && s.voice !== "none" ? "🎙" : "") + (Array.isArray(s.refs) ? "🖼" : "");
+      el.title = `${i}. ${s.name || ""}\n${state}${this.versions(i).length ? `\n${this.versions(i).length} older take(s)` : ""}`;
+      el.innerHTML = `<span class="ic">${icons}</span><div class="t">${i}. ${esc(s.name)}</div><div class="d">${fmt(+s.seconds || 0)}${this.okSet.has(i) ? " ✓" : ""}</div>`;
+      el.onclick = () => { this.sel = k; this.compare = null; this.render(); };
       this.strip.appendChild(el);
     });
     const add = document.createElement("div");
@@ -293,19 +508,68 @@ class Desk {
   }
   render() {
     if (!this.root) return;
+    const $ = this.$, sb = this.sb, s = this.seg(), i = this.sel + 1;
     this.renderStrip();
-    const s = this.sb.segments[this.sel], i = this.sel + 1;
-    this.els.idx.textContent = i;
-    for (const [k, v] of [["name", s.name || ""], ["sec", s.seconds], ["steps", s.steps || 0], ["seed", s.seed]]) {
-      if (document.activeElement !== this.els[k]) this.els[k].value = v;
-    }
+    const setv = (el, v) => { if (document.activeElement !== el) el.value = v; };
+    // project
+    setv($(".preset"), sb.preset || "custom"); setv($(".pw"), sb.width); setv($(".ph"), sb.height);
+    setv($(".scale"), sb.scale || "2x"); setv($(".psteps"), sb.steps || 0); setv($(".ris"), sb.ref_image_size || "match");
+    setv($(".moff"), sb.master_offset || 0);
+    this.fill($(".prefs"), sb.refs, (k) => { sb.refs.splice(k, 1); this.save(); this.render(); }, true);
+    this.fill($(".pvoice"), sb.voice ? [sb.voice] : [], () => { sb.voice = ""; this.save(); this.render(); });
+    this.fill($(".pmaster"), sb.master_audio ? [sb.master_audio] : [], () => { sb.master_audio = ""; this.save(); this.render(); });
+    // segment
+    $(".idx").textContent = i;
+    setv($(".name"), s.name || ""); setv($(".sec"), s.seconds); setv($(".steps"), s.steps || 0); setv($(".seed"), s.seed);
+    $(".frames").textContent = `${this.made_len(i, s.seconds)} frames made · ${this.kept(i, s.seconds)} kept`;
     if (document.activeElement !== this.ta) this.ta.value = s.prompt || "";
+    const own = Array.isArray(s.refs);
+    $(".ownrefs").checked = own; $(".addsref").disabled = !own;
+    this.fill($(".srefs"), own ? s.refs : [], (k) => { s.refs.splice(k, 1); this.save(); this.render(); }, true);
+    const vmode = (!s.voice || s.voice === "default") ? "default" : s.voice === "none" ? "none" : "file";
+    setv($(".svoice"), vmode);
+    this.fill($(".svfile"), vmode === "file" ? [s.voice] : [], () => { s.voice = "default"; this.save(); this.render(); });
+    setv($(".slock"), s.lock || "off");
+    const lf = s.lock === "file";
+    this.fill($(".slfile"), lf && s.lock_file ? [s.lock_file] : [], () => { s.lock_file = ""; s.lock = "off"; this.save(); this.render(); });
+    $(".lsl").style.display = $(".lstart").style.display = lf ? "" : "none";
+    setv($(".lstart"), s.lock_start || 0);
+    $(".fit").style.display = s.lock && s.lock !== "off" ? "" : "none";
+    let info = "";
+    if (s.lock === "master") {
+      const st = this.sb.segments.slice(0, i - 1).reduce((a, x, k) => a + this.kept(k + 1, x.seconds), 0) / FPS + (+sb.master_offset || 0);
+      info = `plays master audio ${fmt(st)} – ${fmt(st + this.kept(i, s.seconds) / FPS)}: the picture is lip-synced to it, H3 makes no new sound`;
+    } else if (lf) info = "the picture is lip-synced to this file from its start time; H3 makes no new sound";
+    $(".lockinfo").textContent = info;
+    // buttons
     const busy = this.running != null;
-    this.els.make.disabled = busy || (i > 1 && !this.made(i - 1));
-    this.els.make.textContent = this.made(i) ? `▶ Remake ${i}` : `▶ Make ${i}`;
-    this.els.reroll.disabled = busy || (i > 1 && !this.made(i - 1));
-    this.els.approve.disabled = busy || !this.made(i);
-    this.play(this.video(i));
+    $(".make").disabled = busy || (i > 1 && !this.made(i - 1));
+    $(".make").textContent = this.made(i) ? `▶ Remake ${i}` : `▶ Make ${i}`;
+    $(".reroll").disabled = busy || (i > 1 && !this.made(i - 1));
+    $(".approve").disabled = busy || !this.made(i);
+    $(".all").disabled = busy;
+    // versions
+    const vers = this.versions(i), vbox = $(".h3d-ver");
+    vbox.innerHTML = "";
+    if (vers.length) {
+      vbox.appendChild(Object.assign(document.createElement("span"), { textContent: "older takes:" }));
+      for (const v of vers) {
+        const c = document.createElement("span");
+        c.className = "v" + (this.compare?.id === v.id ? " on" : "");
+        c.textContent = `${v.id}${v.seed != null ? ` · s${v.seed}` : ""}`;
+        c.title = "click: compare with the current take";
+        c.onclick = () => { this.compare = this.compare?.id === v.id ? null : v; this.render(); };
+        vbox.appendChild(c);
+      }
+      if (this.compare) {
+        const b = document.createElement("button");
+        b.className = "small"; b.textContent = `use ${this.compare.id}`;
+        b.onclick = () => this.restore(i, this.compare);
+        vbox.appendChild(b);
+      }
+    }
+    this.setVideo(this.v1, this.video(i));
+    this.setVideo(this.v2, this.compare?.video || null);
   }
 }
 
@@ -331,15 +595,15 @@ app.registerExtension({
       const desk = new Desk(this);
       this.__h3desk = desk;
       desks.add(desk);
-      const dw = this.addDOMWidget("h3_director", "H3DIRECTOR", desk.root, { serialize: false, getMinHeight: () => 560 });
+      const dw = this.addDOMWidget("h3_director", "H3DIRECTOR", desk.root, { serialize: false, getMinHeight: () => 640 });
       if (dw) dw.serialize = false;              // keep it out of widgets_values so saved workflows stay aligned
-      this.size = [Math.max(this.size[0], 520), Math.max(this.size[1], 760)];
+      this.size = [Math.max(this.size[0], 560), Math.max(this.size[1], 900)];
       return r;
     };
     const configured = nodeType.prototype.onConfigure;
     nodeType.prototype.onConfigure = function () {
       const r = configured?.apply(this, arguments);
-      this.__h3desk?.load();                      // workflow loaded: read its storyboard
+      this.__h3desk?.load();
       return r;
     };
     const removed = nodeType.prototype.onRemoved;

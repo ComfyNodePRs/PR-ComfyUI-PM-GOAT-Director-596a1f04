@@ -12,41 +12,60 @@ one re-roll of that segment only. Everything before it stays as approved.
 ## What it does
 
 - **Timeline:** one tile per segment, drawn to scale. Green = approved, blue = made, amber = older than the
-  segment before it (remake it), grey = not made yet.
-- **Segment editor:** name, seconds (1-15), seed, refine steps, prompt.
-- **▶ Make / 🎲 Re-roll / ✓ Approve → next:** sets Motion Context's Load/Save `clip_index` for that segment,
-  copies `context_length` and `geiru_drop` from the Motion Context node, sets Chain Upscale's `upscale_steps`
-  when the segment has its own, and queues the workflow.
-- **Preview:** plays the segment's upscaled clip, or the joined movie.
-- **Import / Copy JSON:** move a storyboard between workflows, or write it with a script or an LLM.
+  segment before it (remake it), grey = not made yet. 🔒 = audio lock, 🎙 = own voice, 🖼 = own reference images.
+- **⚙ Project:** resolution (Fast 960×544 → 1088p, Pro 1280×720 → 1440p, 9:16, 1:1 or custom), upscale scale,
+  refine steps, reference images, voice-timbre reference, master audio track for lip sync.
+- **Segment editor:** name, seconds (1-15), seed, refine steps, prompt, and per segment: own reference images,
+  voice (project / none / own file), audio lock (off / master track by the timeline / own file from a start time).
+- **template:** fills in a prompt skeleton with this segment's beat times (held head, Geiru tail).
+- **▶ Make / 🎲 Re-roll / ✓ Approve → next / ⏩ Make all remaining / ■ Stop.**
+- **Takes:** remaking a segment keeps the old take (latent + clip). Click an older take to play it next to the
+  current one, and **use** it to bring it back.
+- **🎬 Build movie / Play movie**, **Import / Copy JSON**.
 
-The node outputs the current segment's `prompt`, `length` (frames, worked out from the seconds: H3's 17n+5
-frames, plus the held context from segment 2 on, plus 17 Geiru-drop frames) and `seed`.
+## Nodes
+
+**H3 Director Desk** builds the current segment's Reference to Video conditioning and AV latent itself (so the
+resolution, reference images and voice reference come from the storyboard), and outputs `positive`, `latent`,
+`seed`, `prompt`, `segment`, `width`, `height`, `length`.
+
+**H3 Director Audio Lock** goes between H3 Motion Context and the sampler. On a segment set to lock its audio it
+puts the exact slice of the audio into the latent and keeps it clean, so H3 only draws the picture, lip-synced
+to it. Unlike MiniMax H3 Native Exact-Audio Lock it replaces only the audio half of the noise mask, so Motion
+Context's hold on the joined frames is kept. On other segments it passes everything through.
+
+With **master audio**, each locked segment plays the part of the track under it on the timeline (segment start =
+the sum of the earlier segments' lengths, plus the offset). From segment 2 on, the slice starts ~1.6 s earlier (context length frames),
+under the held frames. Use **fit length** to set a segment's seconds to its audio.
 
 ## Wiring
 
 Start from H3 Motion Context's example workflow, with Save Latent's `latent_path` wired into H3 Chain Upscale's
-`latent_path` so that each segment is upscaled as soon as it is made. Then:
+`latent_path` so that each segment is upscaled as soon as it is made. Remove MiniMax H3 Reference to Video. Then:
 
-| H3 Director Desk | goes to |
+| H3 Director Desk | connects to |
 |---|---|
+| `clip`, `vae`, `audio_vae` inputs | the text encoder, video VAE and audio VAE loaders |
 | `shot` input | H3 Motion Context **Load Latent** -> `shot` |
-| `prompt` | MiniMax H3 **Reference to Video** -> `prompt`, and Motion Context **Save Latent** -> `prompt` |
-| `length` | MiniMax H3 **Reference to Video** -> `length` |
+| `positive`, `latent` | H3 **Motion Context** -> `conditioning`, `latent`; `positive` also to **Save Latent** -> `conditioning` |
+| `prompt` | Motion Context **Save Latent** -> `prompt` |
 | `seed` | **RandomNoise** -> `noise_seed` |
+| `segment` | **H3 Director Audio Lock** -> `segment` |
 
-Keep exactly one Load Latent and one Save Latent in the workflow. When every segment is approved, join the
-movie with the **Create movie** button on the Chain Upscale panel.
+H3 Director Audio Lock takes the model and Motion Context's `latent` output, and feeds the guider's `model` and
+the sampler's `latent_image`. Keep exactly one Load Latent and one Save Latent in the workflow.
 
 ## Writing segment prompts
 
-- From segment 2 on, the first ~1.6 s (39 frames at 24 fps) are the held end of the previous segment. Write that
-  beat as "keeps moving exactly as before", start the summary with "already in progress", and put the new action
-  after it.
+- From segment 2 on, the first ~1.6 s (39 frames, the context length) are the held end of the previous segment.
+  Write that beat as "keeps moving exactly as before", start the summary with "already in progress", and put the
+  new action after it. The template button does this.
 - The last ~0.7 s of every segment is remade by the next segment (Geiru drop). Keep it uneventful.
 - Fit the length to the action: 4-5 beats for a 15 s segment, fewer for 10 s or 4 s. Do not pad.
 - In a segment with no dialogue, keep any mention of a voice out of the sound description, or the character
-  may mumble.
+  may mumble. Say "No music at all" for environment sound only.
+- With a voice reference the desk adds `<Audio 1> is the voice-timbre reference for <Subject 1> (S1).` unless
+  the prompt already names `<Audio 1>`.
 
 ## Requirements
 

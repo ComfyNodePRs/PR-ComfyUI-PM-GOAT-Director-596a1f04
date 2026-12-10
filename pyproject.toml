@@ -1,7 +1,7 @@
 [project]
 name = "comfyui-h3-director"
 description = "H3 Director Desk: a storyboard timeline for long one-take MiniMax H3 videos. Write every segment's prompt, length and seed in one panel, then make, re-roll and approve one segment at a time on top of H3 Motion Context."
-version = "0.1.0"
+version = "0.2.0"
 license = { file = "LICENSE" }
 readme = "README.md"
 requires-python = ">=3.10"
