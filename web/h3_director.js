@@ -23,7 +23,7 @@ const PRESETS = [
 ];
 
 const CSS = `
-.h3d{display:flex;flex-direction:column;gap:6px;color:#ddd;font:12px/1.35 sans-serif;width:100%;box-sizing:border-box;}
+.h3d{display:flex;flex-direction:column;gap:6px;color:#ddd;font:12px/1.35 sans-serif;width:100%;box-sizing:border-box;position:relative;}
 .h3d-head{display:flex;justify-content:space-between;opacity:.8;font-size:11px;}
 .h3d-strip{display:flex;gap:3px;min-height:44px;overflow-x:auto;padding-bottom:2px;}
 .h3d-seg{position:relative;flex:0 0 auto;min-width:46px;border-radius:4px;padding:4px 5px;cursor:pointer;box-sizing:border-box;
@@ -51,6 +51,12 @@ const CSS = `
 .h3d-file{position:relative;border:1px solid #555;border-radius:3px;font-size:10.5px;padding:2px 16px 2px 4px;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .h3d-file img{display:block;height:46px;max-width:80px;object-fit:cover;margin:-2px -16px -2px -4px;}
 .h3d-file .x{position:absolute;right:2px;top:0;cursor:pointer;opacity:.8;}
+.h3d-file .sh{position:absolute;right:13px;top:0;cursor:pointer;font-size:10px;}
+.h3d-at{position:absolute;z-index:10;background:#222;border:1px solid #666;border-radius:4px;padding:3px;max-height:260px;overflow:auto;min-width:190px;box-shadow:0 4px 12px #000a;}
+.h3d-at div{display:flex;align-items:center;gap:6px;padding:3px 5px;cursor:pointer;border-radius:3px;font:12px sans-serif;color:#ddd;}
+.h3d-at div.on,.h3d-at div:hover{background:#3a5a8a;}
+.h3d-at img{height:34px;width:34px;object-fit:cover;border-radius:2px;}
+.h3d-at .ai{width:34px;text-align:center;font-size:18px;}
 .h3d-msg{min-height:15px;font-size:11px;opacity:.85;}
 .h3d-vids{display:flex;gap:4px;} .h3d-vids video{flex:1;min-width:0;max-height:260px;background:#000;border-radius:4px;}
 .h3d-ver{display:flex;gap:4px;flex-wrap:wrap;align-items:center;font-size:11px;}
@@ -361,10 +367,10 @@ class Desk {
           <input class="num pw" type="number" step="32" title="draft width"/>×<input class="num ph" type="number" step="32" title="draft height"/>
           <label>upscale</label><select class="scale"><option>1x</option><option>1.5x</option><option>2x</option></select>
           <label>steps</label><input class="num psteps" type="number" min="0" max="8" title="refine steps for every segment (0 = keep Chain Upscale's). A segment's own steps win."/></div>
-        <div class="h3d-row"><label>reference images</label><select class="ris"><option value="match">match</option><option value="max">max (slow)</option></select>
+        <div class="h3d-row"><label>🔗 shared reference images (every segment)</label><select class="ris"><option value="match">match</option><option value="max">max (slow)</option></select>
           <button class="addref">+ add reference image</button><span class="hint"> (or drag image files onto this panel)</span></div>
         <div class="h3d-files prefs"></div>
-        <div class="h3d-row"><label>voice references (up to 3, one per subject)</label><button class="small addvoice">+ voice</button></div>
+        <div class="h3d-row"><label>🔗 shared voices (every segment, up to 3, one per subject)</label><button class="small addvoice">+ voice</button></div>
         <div class="h3d-files pvoices"></div>
         <div class="h3d-row"><label>master audio (lip sync)</label><span class="h3d-files pmaster"></span><button class="small setmaster">set…</button>
           <label>offset</label><input class="num moff" type="number" step="0.01" title="seconds into the file where segment 1 starts"/></div>
@@ -438,7 +444,9 @@ class Desk {
     $(".seed").onchange = (e) => { S().seed = +e.target.value | 0; this.save(); };
     $(".dice").onclick = () => { S().seed = randSeed(); sv(); };
     $(".tpl").onclick = () => this.template();
-    this.ta.oninput = (e) => { S().prompt = e.target.value; this.save(); };
+    this.ta.oninput = (e) => { S().prompt = e.target.value; this.save(); this.atCheck(); };
+    this.ta.addEventListener("keydown", (e) => this.atKey(e));
+    this.ta.addEventListener("blur", () => setTimeout(() => this.atClose(), 150));
     $(".up").onclick = () => this.move(-1);
     $(".down").onclick = () => this.move(1);
     $(".del").onclick = () => this.remove(this.sel + 1);
@@ -499,18 +507,19 @@ class Desk {
     el.style.display = "";
   }
   play(v) { this.setVideo(this.v1, v); this.setVideo(this.v2, null); }
-  fileChip(name, onX, isImg) {
+  fileChip(name, onX, isImg, onShare) {
     const d = document.createElement("span");
     d.className = "h3d-file";
     d.title = name;
     d.innerHTML = isImg ? `<img src="${inputUrl(name)}"/>` : esc(name.split("/").pop());
+    if (onShare) { const sh = document.createElement("span"); sh.className = "sh"; sh.textContent = "🔗"; d.style.paddingRight = "30px"; sh.title = "share: use this in every segment"; sh.onclick = onShare; d.appendChild(sh); }
     if (onX) { const x = document.createElement("span"); x.className = "x"; x.textContent = "×"; x.onclick = onX; d.appendChild(x); }
     return d;
   }
-  voiceChips(box, list) {
+  voiceChips(box, list, shareable) {
     box.innerHTML = "";
     list.forEach((v, k) => {
-      const chip = this.fileChip(v.file, () => { list.splice(k, 1); this.save(); this.render(); });
+      const chip = this.fileChip(v.file, () => { list.splice(k, 1); this.save(); this.render(); }, false, shareable ? () => this.shareVoice(v) : null);
       const sel = document.createElement("select");
       sel.title = "whose voice";
       sel.style.cssText = "margin-left:4px;padding:0 2px;font-size:10.5px";
@@ -523,9 +532,86 @@ class Desk {
       box.appendChild(chip);
     });
   }
-  fill(box, names, onRemove, isImg) {
+  fill(box, names, onRemove, isImg, onShare) {
     box.innerHTML = "";
-    (names || []).forEach((n, k) => n && box.appendChild(this.fileChip(n, () => onRemove(k), isImg)));
+    (names || []).forEach((n, k) => n && box.appendChild(this.fileChip(n, () => onRemove(k), isImg, onShare ? () => onShare(n) : null)));
+  }
+  // ---------------- @ picker: type @ in the prompt to insert <Picture k> / <Audio k>
+  atItems() {
+    const s = this.sb.segments[this.sel] || {};
+    const wired = (this.node.inputs || []).filter((x) => /^image_\d$/.test(x.name) && x.link != null).length;
+    const refs = Array.isArray(s.refs) ? s.refs : this.sb.refs;
+    const items = [];
+    for (let k = 0; k < wired; k++) items.push({ tag: `<Picture ${k + 1}>`, label: `Picture ${k + 1} (wired image)` });
+    refs.forEach((n, k) => items.push({ tag: `<Picture ${wired + k + 1}>`, label: `Picture ${wired + k + 1}`, img: n }));
+    const voices = s.voice === "none" ? [] : Array.isArray(s.voice) ? s.voice : this.sb.voices;
+    voices.forEach((v, k) => items.push({ tag: `<Audio ${k + 1}>`, label: `Audio ${k + 1} · S${v.subject || k + 1} voice`, file: v.file }));
+    return items;
+  }
+  atCheck() {
+    const ta = this.ta, before = ta.value.slice(0, ta.selectionStart);
+    const m = before.match(/@([\w ]{0,12})$/);
+    if (!m) return this.atClose();
+    const q = m[1].toLowerCase().replace(/\s+/g, "");
+    const items = this.atItems().filter((it) => it.label.toLowerCase().replace(/\s+/g, "").includes(q) || it.tag.toLowerCase().replace(/\s+/g, "").includes(q)
+      || (q.startsWith("image") && it.tag.startsWith("<Picture") && it.tag.includes(q.slice(5))));
+    if (!items.length) return this.atClose();
+    this.at = { start: before.length - m[0].length, items, on: 0 };
+    this.atDraw();
+  }
+  atDraw() {
+    if (!this.atEl) { this.atEl = document.createElement("div"); this.atEl.className = "h3d-at"; this.root.appendChild(this.atEl); }
+    const el = this.atEl, { items, on } = this.at;
+    el.innerHTML = "";
+    items.forEach((it, k) => {
+      const row = document.createElement("div");
+      if (k === on) row.className = "on";
+      row.innerHTML = (it.img ? `<img src="${inputUrl(it.img)}"/>` : `<span class="ai">${it.file ? "🎙" : "🖼"}</span>`)
+        + `<span><b>${esc(it.tag)}</b><br><span style="opacity:.7;font-size:10.5px">${esc(it.file ? it.file.split("/").pop() : it.label)}</span></span>`;
+      row.onmousedown = (e) => { e.preventDefault(); this.atPick(k); };
+      el.appendChild(row);
+    });
+    const r = this.ta.getBoundingClientRect(), rr = this.root.getBoundingClientRect(), z = rr.width / this.root.offsetWidth || 1;
+    el.style.left = `${(r.left - rr.left) / z + 8}px`;
+    el.style.top = `${(r.top - rr.top) / z + 24}px`;
+  }
+  atKey(e) {
+    if (!this.at) return;
+    const n = this.at.items.length;
+    if (e.key === "ArrowDown") { this.at.on = (this.at.on + 1) % n; this.atDraw(); }
+    else if (e.key === "ArrowUp") { this.at.on = (this.at.on + n - 1) % n; this.atDraw(); }
+    else if (e.key === "Enter" || e.key === "Tab") this.atPick(this.at.on);
+    else if (e.key === "Escape") this.atClose();
+    else return;
+    e.preventDefault();
+  }
+  atPick(k) {
+    const ta = this.ta, it = this.at.items[k], end = ta.selectionStart;
+    ta.value = ta.value.slice(0, this.at.start) + it.tag + ta.value.slice(end);
+    const pos = this.at.start + it.tag.length;
+    ta.setSelectionRange(pos, pos);
+    this.sb.segments[this.sel].prompt = ta.value; this.save();
+    this.atClose(); ta.focus();
+  }
+  atClose() { this.at = null; if (this.atEl) { this.atEl.remove(); this.atEl = null; } }
+  shareRef(name) {
+    let n = 0;
+    for (const list of [this.sb.refs, ...this.sb.segments.map((s) => s.refs).filter(Array.isArray)]) {
+      if (!list.includes(name)) { if (list.length >= 9) continue; list.push(name); n++; }
+    }
+    this.save(); this.render();
+    this.msg(`Shared ${name.split("/").pop()}: every segment now uses it` + (n ? "." : " (it already did)."));
+  }
+  shareVoice(v) {
+    const lists = [this.sb.voices, ...this.sb.segments.map((s) => s.voice).filter(Array.isArray)];
+    let full = 0;
+    for (const list of lists) {
+      if (list.some((x) => x.file === v.file)) continue;
+      if (list.length >= 3) { full++; continue; }
+      list.push({ file: v.file, subject: v.subject || 1 });
+    }
+    this.save(); this.render();
+    this.msg(`Shared voice ${v.file.split("/").pop()} with every segment` + (full ? ` (${full} list(s) already had 3 voices; skipped).` : "."));
   }
   renderStrip() {
     const segs = this.sb.segments;
@@ -571,12 +657,12 @@ class Desk {
     if (document.activeElement !== this.ta) this.ta.value = s.prompt || "";
     const own = Array.isArray(s.refs);
     $(".ownrefs").checked = own; $(".addsref").disabled = !own;
-    this.fill($(".srefs"), own ? s.refs : [], (k) => { s.refs.splice(k, 1); this.save(); this.render(); }, true);
+    this.fill($(".srefs"), own ? s.refs : [], (k) => { s.refs.splice(k, 1); this.save(); this.render(); }, true, (n) => this.shareRef(n));
     const ownV = Array.isArray(s.voice);
     setv($(".svoice"), ownV ? "own" : (s.voice || "default"));
     $(".addsvoice").style.display = ownV ? "" : "none";
     $(".addsvoice").disabled = ownV && s.voice.length >= 3;
-    this.voiceChips($(".svoices"), ownV ? s.voice : []);
+    this.voiceChips($(".svoices"), ownV ? s.voice : [], true);
     setv($(".slock"), s.lock || "off");
     const lf = s.lock === "file";
     this.fill($(".slfile"), lf && s.lock_file ? [s.lock_file] : [], () => { s.lock_file = ""; s.lock = "off"; this.save(); this.render(); });
