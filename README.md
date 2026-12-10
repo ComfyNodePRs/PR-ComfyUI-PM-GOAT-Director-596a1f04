@@ -8,7 +8,6 @@ Then make it **one segment at a time**: make segment 1, watch it in the panel, r
 approve it, and only then make segment 2 so that it continues from the approved segment. A bad segment costs
 one re-roll of that segment only. Everything before it stays as approved.
 
-![panel](assets/panel.png)
 
 ## What it does
 
@@ -53,7 +52,7 @@ movie with the **Create movie** button on the Chain Upscale panel.
 
 - ComfyUI with MiniMax H3 support
 - [ComfyUI-H3-Motion-Context](https://github.com/NikoDemon80/ComfyUI-H3-Motion-Context) 0.9.2 or later
-- [Comfyui-MMH3-UltimateUpscale](https://github.com/) (used by H3 Chain Upscale)
+- Comfyui-MMH3-UltimateUpscale (used by H3 Chain Upscale)
 
 ## License
 
