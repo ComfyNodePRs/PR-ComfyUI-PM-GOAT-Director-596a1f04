@@ -139,7 +139,11 @@ class Desk {
     if (!Array.isArray(sb.segments)) sb.segments = [];
     if (!sb.segments.length) sb.segments.push(this.blank());
     sb.width ??= 960; sb.height ??= 544; sb.preset ??= "fast169"; sb.scale ??= "2x";
-    sb.refs ??= []; sb.voice ??= ""; sb.master_audio ??= ""; sb.master_offset ??= 0; sb.ref_image_size ??= "match";
+    sb.refs ??= []; sb.voices ??= [];
+    if (typeof sb.voice === "string" && sb.voice && !sb.voices.length) sb.voices = [{ file: sb.voice, subject: 1 }];
+    delete sb.voice;
+    for (const x of sb.segments) if (typeof x.voice === "string" && !['default', 'none', ''].includes(x.voice)) x.voice = [{ file: x.voice, subject: 1 }];
+    sb.master_audio ??= ""; sb.master_offset ??= 0; sb.ref_image_size ??= "match";
     this.okSet = new Set(sb.approved || []);
     this.sel = Math.min(this.sel, sb.segments.length - 1);
     this.save();
@@ -344,7 +348,8 @@ class Desk {
         <div class="h3d-row"><label>reference images</label><select class="ris"><option value="match">match</option><option value="max">max (slow)</option></select>
           <button class="small addref">+ image</button></div>
         <div class="h3d-files prefs"></div>
-        <div class="h3d-row"><label>voice reference</label><span class="h3d-files pvoice"></span><button class="small setvoice">set…</button></div>
+        <div class="h3d-row"><label>voice references (up to 3, one per subject)</label><button class="small addvoice">+ voice</button></div>
+        <div class="h3d-files pvoices"></div>
         <div class="h3d-row"><label>master audio (lip sync)</label><span class="h3d-files pmaster"></span><button class="small setmaster">set…</button>
           <label>offset</label><input class="num moff" type="number" step="0.01" title="seconds into the file where segment 1 starts"/></div>
       </div></details>
@@ -363,8 +368,9 @@ class Desk {
       <details class="segx"><summary>Segment references, voice and audio lock</summary><div class="h3d-box">
         <div class="h3d-row"><label><input type="checkbox" class="ownrefs"/> own reference images</label><button class="small addsref">+ image</button></div>
         <div class="h3d-files srefs"></div>
-        <div class="h3d-row"><label>voice</label><select class="svoice"><option value="default">project voice</option><option value="none">none</option><option value="file">own file…</option></select>
-          <span class="h3d-files svfile"></span></div>
+        <div class="h3d-row"><label>voices</label><select class="svoice"><option value="default">project voices</option><option value="none">none</option><option value="own">own voices</option></select>
+          <button class="small addsvoice">+ voice</button></div>
+        <div class="h3d-files svoices"></div>
         <div class="h3d-row"><label>audio lock</label><select class="slock"><option value="off">off</option><option value="master">master audio (by timeline)</option><option value="file">own file</option></select>
           <span class="h3d-files slfile"></span><label class="lsl">start</label><input class="num lstart" type="number" step="0.01"/>
           <button class="small fit" title="set this segment's seconds to the audio length">fit length</button></div>
@@ -399,7 +405,14 @@ class Desk {
     $(".psteps").onchange = (e) => { this.sb.steps = Math.max(0, +e.target.value | 0); sv(); };
     $(".ris").onchange = (e) => { this.sb.ref_image_size = e.target.value; sv(); };
     $(".addref").onclick = guard(async () => { const n = await upload("image/*"); if (n) { this.sb.refs.push(n); sv(); } });
-    $(".setvoice").onclick = guard(async () => { const n = await upload("audio/*"); if (n) { this.sb.voice = n; sv(); } });
+    const addVoice = async (list) => {
+      if (list.length >= 3) return this.msg("H3 takes at most 3 voice references.");
+      const n = await upload("audio/*");
+      if (n) list.push({ file: n, subject: Math.min(3, list.length + 1) });
+      sv();
+    };
+    $(".addvoice").onclick = guard(() => addVoice(this.sb.voices));
+    $(".addsvoice").onclick = guard(() => { if (!Array.isArray(S().voice)) S().voice = []; return addVoice(S().voice); });
     $(".setmaster").onclick = guard(async () => { const n = await upload("audio/*"); if (n) { this.sb.master_audio = n; sv(); } });
     $(".moff").onchange = (e) => { this.sb.master_offset = +e.target.value || 0; sv(); };
     // segment
@@ -415,11 +428,11 @@ class Desk {
     $(".del").onclick = () => this.remove(this.sel + 1);
     $(".ownrefs").onchange = (e) => { S().refs = e.target.checked ? [...this.sb.refs] : null; sv(); };
     $(".addsref").onclick = guard(async () => { const n = await upload("image/*"); if (n) { S().refs = [...(S().refs || []), n]; sv(); } });
-    $(".svoice").onchange = guard(async () => {
+    $(".svoice").onchange = () => {
       const v = $(".svoice").value;
-      if (v === "file") { const n = await upload("audio/*"); S().voice = n || "default"; } else S().voice = v;
+      S().voice = v === "own" ? this.sb.voices.map((x) => ({ ...x })) : v;
       sv();
-    });
+    };
     $(".slock").onchange = guard(async () => {
       const v = $(".slock").value;
       S().lock = v;
@@ -478,6 +491,22 @@ class Desk {
     if (onX) { const x = document.createElement("span"); x.className = "x"; x.textContent = "×"; x.onclick = onX; d.appendChild(x); }
     return d;
   }
+  voiceChips(box, list) {
+    box.innerHTML = "";
+    list.forEach((v, k) => {
+      const chip = this.fileChip(v.file, () => { list.splice(k, 1); this.save(); this.render(); });
+      const sel = document.createElement("select");
+      sel.title = "whose voice";
+      sel.style.cssText = "margin-left:4px;padding:0 2px;font-size:10.5px";
+      sel.innerHTML = [1, 2, 3].map((n) => `<option value="${n}">S${n}</option>`).join("");
+      sel.value = String(v.subject || k + 1);
+      sel.onchange = () => { v.subject = +sel.value; this.save(); };
+      chip.insertBefore(Object.assign(document.createElement("b"), { textContent: `A${k + 1} ` }), chip.firstChild);
+      chip.insertBefore(sel, chip.lastChild);
+      chip.style.maxWidth = "240px";
+      box.appendChild(chip);
+    });
+  }
   fill(box, names, onRemove, isImg) {
     box.innerHTML = "";
     (names || []).forEach((n, k) => n && box.appendChild(this.fileChip(n, () => onRemove(k), isImg)));
@@ -495,7 +524,7 @@ class Desk {
       el.className = "h3d-seg" + (this.running === i ? " run" : this.okSet.has(i) ? " ok" : stale ? " stale" : made ? " made" : "") + (k === this.sel ? " sel" : "");
       el.style.width = `${Math.max(46, (+s.seconds || 1) * 14)}px`;
       const state = this.running === i ? "running" : this.okSet.has(i) ? "approved" : stale ? "older than the segment before it: remake" : made ? "made, not approved" : "not made";
-      const icons = (s.lock && s.lock !== "off" ? "🔒" : "") + (s.voice && s.voice !== "default" && s.voice !== "none" ? "🎙" : "") + (Array.isArray(s.refs) ? "🖼" : "");
+      const icons = (s.lock && s.lock !== "off" ? "🔒" : "") + (Array.isArray(s.voice) ? "🎙" : "") + (Array.isArray(s.refs) ? "🖼" : "");
       el.title = `${i}. ${s.name || ""}\n${state}${this.versions(i).length ? `\n${this.versions(i).length} older take(s)` : ""}`;
       el.innerHTML = `<span class="ic">${icons}</span><div class="t">${i}. ${esc(s.name)}</div><div class="d">${fmt(+s.seconds || 0)}${this.okSet.has(i) ? " ✓" : ""}</div>`;
       el.onclick = () => { this.sel = k; this.compare = null; this.render(); };
@@ -516,7 +545,8 @@ class Desk {
     setv($(".scale"), sb.scale || "2x"); setv($(".psteps"), sb.steps || 0); setv($(".ris"), sb.ref_image_size || "match");
     setv($(".moff"), sb.master_offset || 0);
     this.fill($(".prefs"), sb.refs, (k) => { sb.refs.splice(k, 1); this.save(); this.render(); }, true);
-    this.fill($(".pvoice"), sb.voice ? [sb.voice] : [], () => { sb.voice = ""; this.save(); this.render(); });
+    this.voiceChips($(".pvoices"), sb.voices);
+    $(".addvoice").disabled = sb.voices.length >= 3;
     this.fill($(".pmaster"), sb.master_audio ? [sb.master_audio] : [], () => { sb.master_audio = ""; this.save(); this.render(); });
     // segment
     $(".idx").textContent = i;
@@ -526,9 +556,11 @@ class Desk {
     const own = Array.isArray(s.refs);
     $(".ownrefs").checked = own; $(".addsref").disabled = !own;
     this.fill($(".srefs"), own ? s.refs : [], (k) => { s.refs.splice(k, 1); this.save(); this.render(); }, true);
-    const vmode = (!s.voice || s.voice === "default") ? "default" : s.voice === "none" ? "none" : "file";
-    setv($(".svoice"), vmode);
-    this.fill($(".svfile"), vmode === "file" ? [s.voice] : [], () => { s.voice = "default"; this.save(); this.render(); });
+    const ownV = Array.isArray(s.voice);
+    setv($(".svoice"), ownV ? "own" : (s.voice || "default"));
+    $(".addsvoice").style.display = ownV ? "" : "none";
+    $(".addsvoice").disabled = ownV && s.voice.length >= 3;
+    this.voiceChips($(".svoices"), ownV ? s.voice : []);
     setv($(".slock"), s.lock || "off");
     const lf = s.lock === "file";
     this.fill($(".slfile"), lf && s.lock_file ? [s.lock_file] : [], () => { s.lock_file = ""; s.lock = "off"; this.save(); this.render(); });

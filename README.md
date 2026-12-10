@@ -14,9 +14,9 @@ one re-roll of that segment only. Everything before it stays as approved.
 - **Timeline:** one tile per segment, drawn to scale. Green = approved, blue = made, amber = older than the
   segment before it (remake it), grey = not made yet. 🔒 = audio lock, 🎙 = own voice, 🖼 = own reference images.
 - **⚙ Project:** resolution (Fast 960×544 → 1088p, Pro 1280×720 → 1440p, 9:16, 1:1 or custom), upscale scale,
-  refine steps, reference images, voice-timbre reference, master audio track for lip sync.
+  refine steps, reference images, up to 3 voice-timbre references (each set to a subject, S1-S3), master audio track for lip sync.
 - **Segment editor:** name, seconds (1-15), seed, refine steps, prompt, and per segment: own reference images,
-  voice (project / none / own file), audio lock (off / master track by the timeline / own file from a start time).
+  voices (project / none / its own up to 3), audio lock (off / master track by the timeline / own file from a start time).
 - **template:** fills in a prompt skeleton with this segment's beat times (held head, Geiru tail).
 - **▶ Make / 🎲 Re-roll / ✓ Approve → next / ⏩ Make all remaining / ■ Stop.**
 - **Takes:** remaking a segment keeps the old take (latent + clip). Click an older take to play it next to the
@@ -64,8 +64,10 @@ the sampler's `latent_image`. Keep exactly one Load Latent and one Save Latent i
 - Fit the length to the action: 4-5 beats for a 15 s segment, fewer for 10 s or 4 s. Do not pad.
 - In a segment with no dialogue, keep any mention of a voice out of the sound description, or the character
   may mumble. Say "No music at all" for environment sound only.
-- With a voice reference the desk adds `<Audio 1> is the voice-timbre reference for <Subject 1> (S1).` unless
-  the prompt already names `<Audio 1>`.
+- For each voice reference the desk adds `<Audio k> is the voice-timbre reference for <Subject n> (Sn).` unless
+  the prompt already names `<Audio k>`. H3 takes at most 3.
+- ⏩ Make all remaining makes every segment left in one go (audio-locked ones too) and approves each as it goes;
+  ▶ Make makes one segment and waits for you.
 
 ## Requirements
 

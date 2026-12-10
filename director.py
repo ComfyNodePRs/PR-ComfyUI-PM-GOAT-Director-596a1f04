@@ -99,7 +99,22 @@ def parse(storyboard):
     return data if isinstance(data, dict) else {"segments": []}
 
 
-VOICE_LINE = "<Audio 1> is the voice-timbre reference for <Subject 1> (S1)."
+def _voice_list(v):
+    """A voice setting as [{"file", "subject"}]: a list of those, or one file name (older storyboards)."""
+    if isinstance(v, str):
+        return [{"file": v, "subject": 1}] if v and v not in ("default", "none") else []
+    return [x for x in (v or []) if isinstance(x, dict) and x.get("file")]
+
+
+def voices_for(sb, seg, wired=None):
+    """[(AUDIO, subject)] for a segment: its own voices, none, or the project's (else the wired voice input)."""
+    mode = seg.get("voice", "default") or "default"
+    if mode == "none":
+        return []
+    chosen = _voice_list(mode) if mode != "default" else (_voice_list(sb.get("voices")) or _voice_list(sb.get("voice", "")))
+    if chosen:
+        return [(load_audio(v["file"]), max(1, int(v.get("subject", k + 1) or k + 1))) for k, v in enumerate(chosen)]
+    return [(wired, 1)] if (mode == "default" and wired is not None) else []
 
 
 # ---------------------------------------------------------------- nodes
@@ -122,11 +137,11 @@ class H3DirectorDesk:
             },
             "optional": {
                 "vae": ("VAE", {"tooltip": "Video VAE: reference images condition the picture, not only the text."}),
-                "audio_vae": ("VAE", {"tooltip": "Audio VAE: needed for the voice reference."}),
+                "audio_vae": ("VAE", {"tooltip": "Audio VAE: needed for voice references."}),
                 "image_1": ("IMAGE", {"tooltip": "Wired reference images come before the panel's ones: <Picture 1>…"}),
                 "image_2": ("IMAGE",),
                 "image_3": ("IMAGE",),
-                "voice": ("AUDIO", {"tooltip": "Voice-timbre reference used when the panel sets none."}),
+                "voice": ("AUDIO", {"tooltip": "Voice-timbre reference for S1, used when the panel sets none."}),
                 "lock_audio": ("AUDIO", {"tooltip": "Master track for audio lock, used when the panel sets none."}),
             },
         }
@@ -159,16 +174,14 @@ class H3DirectorDesk:
         names = seg.get("refs") if isinstance(seg.get("refs"), list) else sb.get("refs", [])
         images += [load_image(n) for n in names if n]
 
-        # voice-timbre reference
-        ref_audios = {}
-        vmode = seg.get("voice", "default") or "default"
-        if vmode != "none":
-            vname = vmode if vmode != "default" else sb.get("voice", "")
-            vaudio = load_audio(vname) if vname else voice
-            if vaudio is not None:
-                ref_audios["ref_audio_0"] = vaudio
-                if "<Audio 1>" not in prompt:
-                    prompt = VOICE_LINE + "\n" + prompt
+        # voice-timbre references: up to 3, each the voice of one subject
+        ref_audios, lines = {}, []
+        for k, (audio, subject) in enumerate(voices_for(sb, seg, voice)[:3]):
+            ref_audios[f"ref_audio_{k}"] = audio
+            if f"<Audio {k + 1}>" not in prompt:
+                lines.append(f"<Audio {k + 1}> is the voice-timbre reference for <Subject {subject}> (S{subject}).")
+        if lines:
+            prompt = "\n".join(lines) + "\n" + prompt
 
         # audio lock: the slice of the master track (or of the segment's own file) this clip covers
         lock = None
