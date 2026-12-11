@@ -226,6 +226,7 @@ class Desk {
   ctx() { return (widget(byClass(MC)[0], "context_length")?.value ?? widget(this.node, "context_length")?.value ?? 39) | 0; }
   held(i) { return i <= 1 ? 0 : this.ctx(); }                       // previous clip's frames at the head
   kept(i, sec) { return baseFrames(+sec || 5) - (i <= 1 ? 0 : 5); }   // frames it adds to the movie
+  film(i, sec) { return this.kept(i, sec) + (i >= this.sb.segments.length ? 17 : 0); }  // the last clip also keeps its 17-frame tail
   made_len(i, sec) { return baseFrames(+sec || 5) + (i <= 1 ? 0 : this.ctx() - 5) + 17; }
 
   async refresh() {
@@ -288,10 +289,12 @@ class Desk {
   approve(i) {
     if (!this.made(i)) return this.msg(`Segment ${i} is not made yet.`);
     this.okSet.add(i);
-    if (i >= this.sb.segments.length && !this.auto) this.sb.segments.push(this.blank());
+    const last = i >= this.sb.segments.length;
     this.sel = Math.min(i, this.sb.segments.length - 1);
     this.save(); this.render();
-    this.msg(`Segment ${i} approved.` + (this.auto ? "" : ` Write segment ${i + 1}, then Make it.`));
+    if (this.auto) return;
+    this.msg(last ? `Segment ${i} approved. That was the last one: 🎬 Build movie, or + to add another segment.`
+      : `Segment ${i} approved.` + (this.made(i + 1) ? "" : ` Now Make segment ${i + 1}.`));
   }
   async makeAll() {
     const next = this.sb.segments.findIndex((s, k) => !this.made(k + 1)) + 1;
@@ -332,7 +335,9 @@ class Desk {
     // with make_movie on and no latent_path, so nothing is drafted and no clip is upscaled again
     const up = byClass(UPSCALE)[0];
     if (!up) return this.msg("No H3 Chain Upscale node in the workflow.");
-    const missing = this.sb.segments.map((s, k) => k + 1).filter((i) => !this.video(i));
+    let n = this.sb.segments.length;
+    while (n > 1 && !this.video(n) && !(this.sb.segments[n - 1].prompt || "").trim()) n--;   // ignore blank segments at the end
+    const missing = this.sb.segments.slice(0, n).map((s, k) => k + 1).filter((i) => !this.video(i));
     if (missing.length) return this.msg(`Segments ${missing.join(", ")} have no upscaled clip yet.`);
     try {
       const p = await app.graphToPrompt();
@@ -496,7 +501,7 @@ class Desk {
     $(".aseg").onclick = () => {
       const a = this.player(); if (!a) return;
       const i = this.sel + 1, st = this.segStart(i);
-      a.currentTime = st; this.stopAt = st + this.kept(i, this.seg().seconds) / FPS; a.play();
+      a.currentTime = st; this.stopAt = st + this.film(i, this.seg().seconds) / FPS; a.play();
     };
     $(".h3d-audio").addEventListener("click", (e) => {
       const a = this.player(); if (!a || !this.span) return;
@@ -748,7 +753,7 @@ class Desk {
   segStart(i) { return this.sb.segments.slice(0, i - 1).reduce((a, x, k) => a + this.kept(k + 1, x.seconds), 0) / FPS + (+this.sb.master_offset || 0); }
   renderStrip() {
     const segs = this.sb.segments, sb = this.sb;
-    const total = segs.reduce((a, s, k) => a + this.kept(k + 1, s.seconds), 0) / FPS;
+    const total = segs.reduce((a, s, k) => a + this.film(k + 1, s.seconds), 0) / FPS;
     const adur = sb.master_audio ? this.audioDur(sb.master_audio) : 0;
     this.$(".tot").textContent = `${segs.length} segments · video ${fmt(total)}` + (sb.master_audio ? ` · audio ${adur ? fmt(adur) : "…"}` : "") + ` · ${sb.width}×${sb.height} ×${(sb.scale || "2x").replace("x", "")}`;
     this.$(".ch").textContent = this.chain() ? `chain: ${this.chain()}` : "no Motion Context Save Latent found";
@@ -761,7 +766,7 @@ class Desk {
       const mine = this.status.clips.find((x) => x.index === i);
       const stale = made && this.status.clips.some((c) => c.index < i && c.mtime > mine.mtime);
       el.className = "h3d-seg" + (this.running === i ? " run" : this.okSet.has(i) ? " ok" : stale ? " stale" : made ? " made" : "") + (k === this.sel ? " sel" : "");
-      const len = this.kept(i, s.seconds) / FPS;
+      const len = this.film(i, s.seconds) / FPS;
       el.style.width = `${(len / span) * 100}%`;
       const state = this.running === i ? "running" : this.okSet.has(i) ? "approved" : stale ? "older than the segment before it: remake" : made ? "made, not approved" : "not made";
       const icons = (s.lock && s.lock !== "off" ? "👄" : "") + (this.segVoices(s).length ? "🎙" : "") + ((s.pick || []).length ? "🖼" : "");
@@ -826,7 +831,7 @@ class Desk {
     const x = (t) => (t / span) * W;
     // lip-synced segments: tint their slice of the audio
     sb.segments.forEach((s, k) => {
-      const i = k + 1, a = this.segStart(i) - off, b = a + this.kept(i, s.seconds) / FPS;
+      const i = k + 1, a = this.segStart(i) - off, b = a + this.film(i, s.seconds) / FPS;
       if (s.lock === "master") { g.fillStyle = k === this.sel ? "#3d5f8f" : "#2b3f5c"; g.fillRect(x(a), 0, x(b) - x(a), H); }
       g.fillStyle = "#888"; g.fillRect(Math.round(x(b)) - 1, 0, 1, H);
     });
@@ -856,7 +861,7 @@ class Desk {
     if (!dur) { await this.loadPeaks(file); dur = this.adurs[file]; }
     dur -= +sb.master_offset || 0;
     // the film is 5 + 17·U frames long (segment 1 keeps 17n+5, every later one 17n): cover the audio, max 21 units (~15 s) a segment
-    const U = Math.max(3, Math.ceil((dur * FPS - 5) / 17)), MAX = 21, MIN = 3;
+    const U = Math.max(3, Math.ceil((dur * FPS - 5 - 17) / 17)), MAX = 21, MIN = 3;   // + the last clip's 17-frame tail
     const units = [];
     let left = U;
     while (left > 0) { const u = Math.min(MAX, left); units.push(u); left -= u; }
@@ -871,8 +876,8 @@ class Desk {
     sb.segments.forEach((x, k) => { x.seconds = Math.round(((17 * units[k] + 5) / FPS) * 1000) / 1000; x.lock = "master"; });
     this.sel = Math.min(this.sel, sb.segments.length - 1);
     this.save(); this.render();
-    const total = sb.segments.reduce((a, x, k) => a + this.kept(k + 1, x.seconds), 0) / FPS;
-    this.msg(`Split into ${units.length} segment(s): ${sb.segments.map((x, k) => fmt(this.kept(k + 1, x.seconds) / FPS)).join(" + ")} = ${fmt(total)} for ${fmt(dur)} of audio. All lip-synced.`);
+    const total = sb.segments.reduce((a, x, k) => a + this.film(k + 1, x.seconds), 0) / FPS;
+    this.msg(`Split into ${units.length} segment(s): ${sb.segments.map((x, k) => fmt(this.film(k + 1, x.seconds) / FPS)).join(" + ")} = ${fmt(total)} for ${fmt(dur)} of audio. All lip-synced.`);
   }
   render() {
     if (!this.root) return;
@@ -888,7 +893,7 @@ class Desk {
     // segment
     $(".segtitle").textContent = `Segment ${i}`;
     setv($(".name"), s.name || ""); setv($(".sec"), s.seconds); setv($(".steps"), String(s.steps || 0)); setv($(".seed"), s.seed);
-    $(".frames").textContent = `${this.made_len(i, s.seconds)} frames generated · ${this.kept(i, s.seconds)} kept in the film`;
+    $(".frames").textContent = `${this.made_len(i, s.seconds)} frames generated · ${this.film(i, s.seconds)} kept in the film`;
     if (document.activeElement !== this.ta) this.ta.value = s.prompt || "";
     this.renderPool($(".spool"), s);
     this.renderVPool($(".svpool"), s);
@@ -896,7 +901,7 @@ class Desk {
     let info = "";
     if (s.lock === "master") {
       const st = this.segStart(i);
-      info = sb.master_audio ? `Uses the audio track from ${fmt(st)} to ${fmt(st + this.kept(i, s.seconds) / FPS)}. The mouth follows it; H3 adds no sound of its own.`
+      info = sb.master_audio ? `Uses the audio track from ${fmt(st)} to ${fmt(st + this.film(i, s.seconds) / FPS)}. The mouth follows it; H3 adds no sound of its own.`
         : "Upload the audio track under the timeline first.";
     } else if (s.lock === "file") info = `Follows its own file ${s.lock_file || ""} (older setup). Untick and tick again to use the audio track instead.`;
     $(".lockinfo").textContent = info;
