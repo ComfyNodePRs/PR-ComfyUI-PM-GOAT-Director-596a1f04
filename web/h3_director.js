@@ -52,6 +52,13 @@ const CSS = `
 .h3d-file img{display:block;height:46px;max-width:80px;object-fit:cover;margin:-2px -16px -2px -4px;}
 .h3d-file .x{position:absolute;right:2px;top:0;cursor:pointer;opacity:.8;}
 .h3d-file .sh{position:absolute;right:13px;top:0;cursor:pointer;font-size:10px;}
+.h3d-file.pick img{cursor:pointer;opacity:.35;}
+.h3d-file.pick.on{border-color:#6fa8ff;box-shadow:0 0 0 1px #6fa8ff;}
+.h3d-file.pick.on img{opacity:1;}
+.h3d-file.pick .sh{opacity:.45;}
+.h3d-file.pick.shared .sh{opacity:1;}
+.h3d-file.pick.shared{border-color:#e0b050;box-shadow:0 0 0 1px #e0b050;}
+.h3d-file .pn{position:absolute;left:2px;bottom:1px;font-size:10px;background:#000b;padding:0 3px;border-radius:2px;}
 .h3d-at{position:absolute;z-index:10;background:#222;border:1px solid #666;border-radius:4px;padding:3px;max-height:260px;overflow:auto;min-width:190px;box-shadow:0 4px 12px #000a;}
 .h3d-at div{display:flex;align-items:center;gap:6px;padding:3px 5px;cursor:pointer;border-radius:3px;font:12px sans-serif;color:#ddd;}
 .h3d-at div.on,.h3d-at div:hover{background:#3a5a8a;}
@@ -153,19 +160,26 @@ class Desk {
     delete sb.voice;
     for (const x of sb.segments) if (typeof x.voice === "string" && !['default', 'none', ''].includes(x.voice)) x.voice = [{ file: x.voice, subject: 1 }];
     sb.master_audio ??= ""; sb.master_offset ??= 0; sb.ref_image_size ??= "match";
+    if (!Array.isArray(sb.pool)) {
+      sb.pool = [...new Set([...sb.refs, ...sb.segments.flatMap((x) => Array.isArray(x.refs) ? x.refs : [])])];
+      for (const x of sb.segments) x.pick = Array.isArray(x.refs) ? x.refs.filter((n) => !sb.refs.includes(n)) : [];
+    }
+    for (const x of sb.segments) if (!Array.isArray(x.pick)) x.pick = [];
     this.okSet = new Set(sb.approved || []);
     this.sel = Math.min(this.sel, sb.segments.length - 1);
     this.save();
     this.render();
     this.refresh();
   }
+  segRefs(s) { return this.sb.pool.filter((n) => this.sb.refs.includes(n) || (s.pick || []).includes(n)); }
   save() {
+    for (const x of this.sb.segments) x.refs = this.segRefs(x);
     this.sb.approved = [...this.okSet].sort((a, b) => a - b);
     const w = widget(this.node, "storyboard");
     if (w) { w.value = JSON.stringify(this.sb, null, 1); this.lastSaved = w.value; }
     app.graph?.setDirtyCanvas?.(true, true);
   }
-  blank() { return { name: "", seconds: 10, seed: randSeed(), steps: 0, prompt: "", voice: "default", lock: "off" }; }
+  blank() { return { name: "", seconds: 10, seed: randSeed(), steps: 0, prompt: "", voice: "default", lock: "off", pick: [] }; }
   seg() { return this.sb.segments[this.sel]; }
 
   // ---------------- the nodes this desk drives
@@ -353,11 +367,9 @@ class Desk {
       const files = [...(e.dataTransfer?.files || [])].filter((f) => f.type.startsWith("image/"));
       if (!files.length) return;
       (async () => {
-        const s = this.sb.segments[this.sel];
-        const target = Array.isArray(s?.refs) ? s.refs : this.sb.refs;
-        for (const f of files) { const n = await upload("image/*", f); if (n) target.push(n); }
+        for (const f of files) { const n = await upload("image/*", f); if (n) this.addImage(n); }
         this.save(); this.render();
-        this.msg(`Added ${files.length} reference image(s)` + (target === this.sb.refs ? " to the project." : ` to segment ${this.sel + 1}.`));
+        this.msg(`Added ${files.length} image(s) to segment ${this.sel + 1}. Click 🔗 on an image to use it in every segment.`);
       })().catch((err) => this.msg(String(err)));
     });
     root.innerHTML = `
@@ -367,9 +379,8 @@ class Desk {
           <input class="num pw" type="number" step="32" title="draft width"/>×<input class="num ph" type="number" step="32" title="draft height"/>
           <label>upscale</label><select class="scale"><option>1x</option><option>1.5x</option><option>2x</option></select>
           <label>steps</label><input class="num psteps" type="number" min="0" max="8" title="refine steps for every segment (0 = keep Chain Upscale's). A segment's own steps win."/></div>
-        <div class="h3d-row"><label>🔗 shared reference images (every segment)</label><select class="ris"><option value="match">match</option><option value="max">max (slow)</option></select>
-          <button class="addref">+ add reference image</button><span class="hint"> (or drag image files onto this panel)</span></div>
-        <div class="h3d-files prefs"></div>
+        <div class="h3d-row"><label>reference image size</label><select class="ris"><option value="match">match</option><option value="max">max (slow)</option></select>
+          <span class="hint" style="opacity:.7;font-size:11px">images are picked per segment, below the timeline; 🔗 = every segment</span></div>
         <div class="h3d-row"><label>🔗 shared voices (every segment, up to 3, one per subject)</label><button class="small addvoice">+ voice</button></div>
         <div class="h3d-files pvoices"></div>
         <div class="h3d-row"><label>master audio (lip sync)</label><span class="h3d-files pmaster"></span><button class="small setmaster">set…</button>
@@ -388,8 +399,6 @@ class Desk {
         <button class="small up" title="move left">◀</button><button class="small down" title="move right">▶</button>
         <button class="small del" title="remove segment">✕</button></div>
       <details class="segx"><summary>Segment references, voice and audio lock</summary><div class="h3d-box">
-        <div class="h3d-row"><label><input type="checkbox" class="ownrefs"/> own reference images</label><button class="small addsref">+ image</button></div>
-        <div class="h3d-files srefs"></div>
         <div class="h3d-row"><label>voices</label><select class="svoice"><option value="default">project voices</option><option value="none">none</option><option value="own">own voices</option></select>
           <button class="small addsvoice">+ voice</button></div>
         <div class="h3d-files svoices"></div>
@@ -398,6 +407,9 @@ class Desk {
           <button class="small fit" title="set this segment's seconds to the audio length">fit length</button></div>
         <div class="lockinfo" style="opacity:.7;font-size:11px"></div>
       </div></details>
+      <div class="h3d-row"><label class="srefl">reference images</label><button class="small addref">+ add image</button>
+        <span class="hint" style="opacity:.7;font-size:11px">click an image to use it in this segment · 🔗 every segment · or drag files here</span></div>
+      <div class="h3d-files spool"></div>
       <textarea placeholder="Prompt for this segment. From segment 2 on, keep the first beat as the held end of the previous segment (template)."></textarea>
       <div class="h3d-row"><button class="go make">▶ Make</button><button class="reroll">🎲 Re-roll</button><button class="ok approve">✓ Approve → next</button></div>
       <div class="h3d-row"><button class="small all">⏩ Make all remaining</button><button class="small stop">■ Stop</button><span style="flex:1"></span>
@@ -426,7 +438,7 @@ class Desk {
     $(".scale").onchange = (e) => { this.sb.scale = e.target.value; sv(); };
     $(".psteps").onchange = (e) => { this.sb.steps = Math.max(0, +e.target.value | 0); sv(); };
     $(".ris").onchange = (e) => { this.sb.ref_image_size = e.target.value; sv(); };
-    $(".addref").onclick = guard(async () => { const n = await upload("image/*"); if (n) { this.sb.refs.push(n); sv(); } });
+    $(".addref").onclick = guard(async () => { const n = await upload("image/*"); if (n) { this.addImage(n); sv(); } });
     const addVoice = async (list) => {
       if (list.length >= 3) return this.msg("H3 takes at most 3 voice references.");
       const n = await upload("audio/*");
@@ -450,8 +462,6 @@ class Desk {
     $(".up").onclick = () => this.move(-1);
     $(".down").onclick = () => this.move(1);
     $(".del").onclick = () => this.remove(this.sel + 1);
-    $(".ownrefs").onchange = (e) => { S().refs = e.target.checked ? [...this.sb.refs] : null; sv(); };
-    $(".addsref").onclick = guard(async () => { const n = await upload("image/*"); if (n) { S().refs = [...(S().refs || []), n]; sv(); } });
     $(".svoice").onchange = () => {
       const v = $(".svoice").value;
       S().voice = v === "own" ? this.sb.voices.map((x) => ({ ...x })) : v;
@@ -540,7 +550,7 @@ class Desk {
   atItems() {
     const s = this.sb.segments[this.sel] || {};
     const wired = (this.node.inputs || []).filter((x) => /^image_\d$/.test(x.name) && x.link != null).length;
-    const refs = Array.isArray(s.refs) ? s.refs : this.sb.refs;
+    const refs = this.segRefs(s);
     const items = [];
     for (let k = 0; k < wired; k++) items.push({ tag: `<Picture ${k + 1}>`, label: `Picture ${k + 1} (wired image)` });
     refs.forEach((n, k) => items.push({ tag: `<Picture ${wired + k + 1}>`, label: `Picture ${wired + k + 1}`, img: n }));
@@ -594,13 +604,50 @@ class Desk {
     this.atClose(); ta.focus();
   }
   atClose() { this.at = null; if (this.atEl) { this.atEl.remove(); this.atEl = null; } }
+  addImage(n) {
+    const sb = this.sb, s = this.seg();
+    if (!sb.pool.includes(n)) sb.pool.push(n);
+    if (!s.pick.includes(n) && !sb.refs.includes(n)) s.pick.push(n);
+  }
   shareRef(name) {
-    let n = 0;
-    for (const list of [this.sb.refs, ...this.sb.segments.map((s) => s.refs).filter(Array.isArray)]) {
-      if (!list.includes(name)) { if (list.length >= 9) continue; list.push(name); n++; }
+    const sb = this.sb, k = sb.refs.indexOf(name);
+    if (k >= 0) {
+      sb.refs.splice(k, 1);
+      const s = this.seg(); if (!s.pick.includes(name)) s.pick.push(name);
+      this.msg(`${name.split("/").pop()} is no longer shared; only segment ${this.sel + 1} keeps it.`);
+    } else {
+      sb.refs.push(name);
+      for (const x of sb.segments) x.pick = x.pick.filter((n) => n !== name);
+      this.msg(`${name.split("/").pop()} is shared: every segment uses it.`);
     }
     this.save(); this.render();
-    this.msg(`Shared ${name.split("/").pop()}: every segment now uses it` + (n ? "." : " (it already did)."));
+  }
+  toggleRef(name) {
+    const sb = this.sb, s = this.seg();
+    if (sb.refs.includes(name)) return this.msg("This image is shared with every segment. Click its 🔗 to unshare it first.");
+    if (s.pick.includes(name)) s.pick = s.pick.filter((n) => n !== name);
+    else { if (this.segRefs(s).length >= 9) return this.msg("H3 takes at most 9 reference images per segment."); s.pick.push(name); }
+    this.save(); this.render();
+  }
+  removeImage(name) {
+    const sb = this.sb;
+    sb.pool = sb.pool.filter((n) => n !== name); sb.refs = sb.refs.filter((n) => n !== name);
+    for (const x of sb.segments) x.pick = x.pick.filter((n) => n !== name);
+    this.save(); this.render();
+  }
+  renderPool(box, s) {
+    box.innerHTML = "";
+    const used = this.segRefs(s), wired = (this.node.inputs || []).filter((x) => /^image_\d$/.test(x.name) && x.link != null).length;
+    if (!this.sb.pool.length) { box.innerHTML = `<span style="opacity:.6;font-size:11px">no images yet</span>`; return; }
+    for (const n of this.sb.pool) {
+      const shared = this.sb.refs.includes(n), k = used.indexOf(n);
+      const chip = this.fileChip(n, () => this.removeImage(n), true, () => this.shareRef(n));
+      chip.classList.add("pick"); if (k >= 0) chip.classList.add("on"); if (shared) chip.classList.add("shared");
+      chip.title = `${n}\n` + (k >= 0 ? `<Picture ${wired + k + 1}> in this segment` : "not used in this segment") + (shared ? " · shared with every segment" : "");
+      if (k >= 0) chip.appendChild(Object.assign(document.createElement("b"), { className: "pn", textContent: `P${wired + k + 1}` }));
+      chip.querySelector("img").onclick = () => this.toggleRef(n);
+      box.appendChild(chip);
+    }
   }
   shareVoice(v) {
     const lists = [this.sb.voices, ...this.sb.segments.map((s) => s.voice).filter(Array.isArray)];
@@ -626,7 +673,7 @@ class Desk {
       el.className = "h3d-seg" + (this.running === i ? " run" : this.okSet.has(i) ? " ok" : stale ? " stale" : made ? " made" : "") + (k === this.sel ? " sel" : "");
       el.style.width = `${Math.max(46, (+s.seconds || 1) * 14)}px`;
       const state = this.running === i ? "running" : this.okSet.has(i) ? "approved" : stale ? "older than the segment before it: remake" : made ? "made, not approved" : "not made";
-      const icons = (s.lock && s.lock !== "off" ? "🔒" : "") + (Array.isArray(s.voice) ? "🎙" : "") + (Array.isArray(s.refs) ? "🖼" : "");
+      const icons = (s.lock && s.lock !== "off" ? "🔒" : "") + (Array.isArray(s.voice) ? "🎙" : "") + ((s.pick || []).length ? "🖼" : "");
       el.title = `${i}. ${s.name || ""}\n${state}${this.versions(i).length ? `\n${this.versions(i).length} older take(s)` : ""}`;
       el.innerHTML = `<span class="ic">${icons}</span><div class="t">${i}. ${esc(s.name)}</div><div class="d">${fmt(+s.seconds || 0)}${this.okSet.has(i) ? " ✓" : ""}</div>`;
       el.onclick = () => { this.sel = k; this.compare = null; this.render(); };
@@ -646,7 +693,6 @@ class Desk {
     setv($(".preset"), sb.preset || "custom"); setv($(".pw"), sb.width); setv($(".ph"), sb.height);
     setv($(".scale"), sb.scale || "2x"); setv($(".psteps"), sb.steps || 0); setv($(".ris"), sb.ref_image_size || "match");
     setv($(".moff"), sb.master_offset || 0);
-    this.fill($(".prefs"), sb.refs, (k) => { sb.refs.splice(k, 1); this.save(); this.render(); }, true);
     this.voiceChips($(".pvoices"), sb.voices);
     $(".addvoice").disabled = sb.voices.length >= 3;
     this.fill($(".pmaster"), sb.master_audio ? [sb.master_audio] : [], () => { sb.master_audio = ""; this.save(); this.render(); });
@@ -655,9 +701,8 @@ class Desk {
     setv($(".name"), s.name || ""); setv($(".sec"), s.seconds); setv($(".steps"), s.steps || 0); setv($(".seed"), s.seed);
     $(".frames").textContent = `${this.made_len(i, s.seconds)} frames made · ${this.kept(i, s.seconds)} kept`;
     if (document.activeElement !== this.ta) this.ta.value = s.prompt || "";
-    const own = Array.isArray(s.refs);
-    $(".ownrefs").checked = own; $(".addsref").disabled = !own;
-    this.fill($(".srefs"), own ? s.refs : [], (k) => { s.refs.splice(k, 1); this.save(); this.render(); }, true, (n) => this.shareRef(n));
+    $(".srefl").textContent = `reference images · segment ${i}`;
+    this.renderPool($(".spool"), s);
     const ownV = Array.isArray(s.voice);
     setv($(".svoice"), ownV ? "own" : (s.voice || "default"));
     $(".addsvoice").style.display = ownV ? "" : "none";
