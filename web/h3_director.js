@@ -31,7 +31,9 @@ const CSS = `
 .h3d-audio{position:relative;height:34px;background:#181818;border:1px solid #444;border-radius:3px;overflow:hidden;}
 .h3d-audio canvas{display:block;height:34px;}
 .h3d-audio{cursor:pointer;}
-.h3d-audio .phead{position:absolute;top:0;bottom:0;width:2px;background:#ffcc33;pointer-events:none;display:none;}
+.h3d-audio .phead{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#ffcc33;box-shadow:0 0 3px #ffcc33;pointer-events:none;z-index:2;}
+.h3d .aplay{min-width:72px;}
+.h3d .atime{display:inline-block;min-width:92px;font-variant-numeric:tabular-nums;font-family:Consolas,monospace;font-size:11px;opacity:.8;}
 .h3d-audio .aover{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,#7a3d1d55 0 6px,transparent 6px 12px);pointer-events:none;}
 .h3d-ruler{position:relative;height:13px;font-size:9.5px;opacity:.6;}
 .h3d-ruler span{position:absolute;transform:translateX(-50%);white-space:nowrap;}
@@ -417,12 +419,12 @@ class Desk {
       </div></details>
       <div class="h3d-tl"><div class="tlmain">
           <div class="h3d-strip"></div>
-          <div class="h3d-audio" title="click to play from here"><canvas class="wave" height="34"></canvas><div class="aover"></div><div class="phead"></div></div>
+          <div class="h3d-audio" title="click to play from here"><canvas class="wave" height="34"></canvas><div class="aover"></div><div class="phead" style="display:none"></div></div>
           <div class="h3d-ruler"></div>
         </div><div class="h3d-add" title="add a segment">+</div></div>
       <div class="h3d-row arow"><label class="sec-l">🎵 Audio track</label><span class="h3d-files amaster"></span>
         <button class="small aplay" title="play / pause the audio track">▶ Play</button><button class="small aseg" title="play only the part under the selected segment">▶ This segment</button>
-        <span class="hint atime"></span>
+        <span class="atime"></span>
         <button class="small setmaster">Upload audio…</button><button class="small split" title="cut the timeline into segments of up to 15 s that together cover the whole audio, all lip-synced">✂ Split into segments to fit audio</button>
         <span class="hint ainfo"></span></div>
       <div class="h3d-card">
@@ -794,9 +796,10 @@ class Desk {
         const a = this.audio; if (!a || !this.root?.isConnected) return;
         if (this.stopAt != null && a.currentTime >= this.stopAt) { a.pause(); this.stopAt = null; }
         const ph = this.$(".phead"), t = a.currentTime - (+this.sb.master_offset || 0);
-        ph.style.display = this.span ? "" : "none"; ph.style.left = `${(t / (this.span || 1)) * 100}%`;
-        this.$(".atime").textContent = `${fmt(a.currentTime)}`;
-        this.$(".aplay").textContent = a.paused ? "▶ Play" : "⏸ Pause";
+        ph.style.display = this.span && (a.currentTime > 0 || !a.paused) ? "block" : "none"; ph.style.left = `${(t / (this.span || 1)) * 100}%`;
+        const at = `${a.currentTime.toFixed(1).padStart(5, " ")} / ${(this.adurs?.[this.audioFile] || 0).toFixed(1)} s`;
+        if (this.$(".atime").textContent !== at) this.$(".atime").textContent = at;
+        const pl = a.paused ? "▶ Play" : "⏸ Pause"; if (this.$(".aplay").textContent !== pl) this.$(".aplay").textContent = pl;
         if (!a.paused && !this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; tick(); });
       };
       for (const ev of ["play", "pause", "seeked", "ended", "timeupdate"]) this.audio.addEventListener(ev, tick);
