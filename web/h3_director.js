@@ -30,6 +30,8 @@ const CSS = `
 .h3d-strip{display:flex;gap:0;min-height:44px;}
 .h3d-audio{position:relative;height:34px;background:#181818;border:1px solid #444;border-radius:3px;overflow:hidden;}
 .h3d-audio canvas{display:block;height:34px;}
+.h3d-audio{cursor:pointer;}
+.h3d-audio .phead{position:absolute;top:0;bottom:0;width:2px;background:#ffcc33;pointer-events:none;display:none;}
 .h3d-audio .aover{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,#7a3d1d55 0 6px,transparent 6px 12px);pointer-events:none;}
 .h3d-ruler{position:relative;height:13px;font-size:9.5px;opacity:.6;}
 .h3d-ruler span{position:absolute;transform:translateX(-50%);white-space:nowrap;}
@@ -410,10 +412,12 @@ class Desk {
       </div></details>
       <div class="h3d-tl"><div class="tlmain">
           <div class="h3d-strip"></div>
-          <div class="h3d-audio"><canvas class="wave" height="34"></canvas><div class="aover"></div></div>
+          <div class="h3d-audio" title="click to play from here"><canvas class="wave" height="34"></canvas><div class="aover"></div><div class="phead"></div></div>
           <div class="h3d-ruler"></div>
         </div><div class="h3d-add" title="add a segment">+</div></div>
       <div class="h3d-row arow"><label class="sec-l">🎵 Audio track</label><span class="h3d-files amaster"></span>
+        <button class="small aplay" title="play / pause the audio track">▶ Play</button><button class="small aseg" title="play only the part under the selected segment">▶ This segment</button>
+        <span class="hint atime"></span>
         <button class="small setmaster">Upload audio…</button><button class="small split" title="cut the timeline into segments of up to 15 s that together cover the whole audio, all lip-synced">✂ Split into segments to fit audio</button>
         <span class="hint ainfo"></span></div>
       <div class="h3d-card">
@@ -488,6 +492,18 @@ class Desk {
       if (e.target.checked && !this.sb.master_audio) this.msg("Upload the audio track under the timeline first.");
     };
     $(".split").onclick = guard(() => this.splitToAudio());
+    $(".aplay").onclick = () => { const a = this.player(); if (!a) return; if (a.paused) { this.stopAt = null; a.play(); } else a.pause(); };
+    $(".aseg").onclick = () => {
+      const a = this.player(); if (!a) return;
+      const i = this.sel + 1, st = this.segStart(i);
+      a.currentTime = st; this.stopAt = st + this.kept(i, this.seg().seconds) / FPS; a.play();
+    };
+    $(".h3d-audio").addEventListener("click", (e) => {
+      const a = this.player(); if (!a || !this.span) return;
+      const r = e.currentTarget.getBoundingClientRect();
+      a.currentTime = Math.max(0, ((e.clientX - r.left) / r.width) * this.span + (+this.sb.master_offset || 0));
+      this.stopAt = null; a.play();
+    });
     $(".h3d-add").onclick = () => this.add();
     const au = $(".h3d-audio");
     au.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); });
@@ -737,6 +753,8 @@ class Desk {
     this.$(".tot").textContent = `${segs.length} segments · video ${fmt(total)}` + (sb.master_audio ? ` · audio ${adur ? fmt(adur) : "…"}` : "") + ` · ${sb.width}×${sb.height} ×${(sb.scale || "2x").replace("x", "")}`;
     this.$(".ch").textContent = this.chain() ? `chain: ${this.chain()}` : "no Motion Context Save Latent found";
     const span = Math.max(total, adur || 0, 1);
+    this.span = span;
+    this.$(".aplay").style.display = this.$(".aseg").style.display = sb.master_audio ? "" : "none";
     this.strip.innerHTML = "";
     segs.forEach((s, k) => {
       const i = k + 1, el = document.createElement("div"), made = this.made(i);
@@ -760,6 +778,25 @@ class Desk {
       const m = document.createElement("span"); m.style.left = `${(t / span) * 100}%`; m.textContent = `${t}s`; ruler.appendChild(m);
     }
     this.drawAudio(span, total, adur);
+  }
+  player() {
+    const f = this.sb.master_audio;
+    if (!f) return null;
+    if (!this.audio || this.audioFile !== f) {
+      this.audio?.pause();
+      this.audio = new Audio(inputUrl(f)); this.audioFile = f;
+      const tick = () => {
+        const a = this.audio; if (!a || !this.root?.isConnected) return;
+        if (this.stopAt != null && a.currentTime >= this.stopAt) { a.pause(); this.stopAt = null; }
+        const ph = this.$(".phead"), t = a.currentTime - (+this.sb.master_offset || 0);
+        ph.style.display = this.span ? "" : "none"; ph.style.left = `${(t / (this.span || 1)) * 100}%`;
+        this.$(".atime").textContent = `${fmt(a.currentTime)}`;
+        this.$(".aplay").textContent = a.paused ? "▶ Play" : "⏸ Pause";
+        if (!a.paused && !this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; tick(); });
+      };
+      for (const ev of ["play", "pause", "seeked", "ended", "timeupdate"]) this.audio.addEventListener(ev, tick);
+    }
+    return this.audio;
   }
   audioDur(file) {
     this.adurs ??= {};
