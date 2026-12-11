@@ -25,8 +25,16 @@ const PRESETS = [
 const CSS = `
 .h3d{display:flex;flex-direction:column;gap:6px;color:#ddd;font:12px/1.35 sans-serif;width:100%;box-sizing:border-box;position:relative;}
 .h3d-head{display:flex;justify-content:space-between;opacity:.8;font-size:11px;}
-.h3d-strip{display:flex;gap:3px;min-height:44px;overflow-x:auto;padding-bottom:2px;}
-.h3d-seg{position:relative;flex:0 0 auto;min-width:46px;border-radius:4px;padding:4px 5px;cursor:pointer;box-sizing:border-box;
+.h3d-tl{display:flex;gap:4px;align-items:stretch;}
+.h3d-tl .tlmain{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;}
+.h3d-strip{display:flex;gap:0;min-height:44px;}
+.h3d-audio{position:relative;height:34px;background:#181818;border:1px solid #444;border-radius:3px;overflow:hidden;}
+.h3d-audio canvas{display:block;height:34px;}
+.h3d-audio .aover{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,#7a3d1d55 0 6px,transparent 6px 12px);pointer-events:none;}
+.h3d-ruler{position:relative;height:13px;font-size:9.5px;opacity:.6;}
+.h3d-ruler span{position:absolute;transform:translateX(-50%);white-space:nowrap;}
+.h3d-ruler span:first-child{transform:none;}
+.h3d-seg{position:relative;flex:0 0 auto;min-width:0;overflow:hidden;box-shadow:inset -2px 0 0 #1a1a1a;border-radius:4px;padding:4px 5px;cursor:pointer;box-sizing:border-box;
   border:2px solid transparent;background:#3a3a3a;overflow:hidden;white-space:nowrap;}
 .h3d-seg .t{font-weight:600;font-size:11px;overflow:hidden;text-overflow:ellipsis;}
 .h3d-seg .d{font-size:10px;opacity:.8;}
@@ -399,11 +407,15 @@ class Desk {
         <div class="h3d-row"><label>Detail</label><select class="psteps">
             <option value="1">Normal (1 refine pass, fastest)</option><option value="2">More (2 passes)</option><option value="3">Most (3 passes, for crashes, crowds, foliage)</option></select>
           <label>Image refs</label><select class="ris"><option value="match">Normal</option><option value="max">Full size (slower)</option></select></div>
-        <div class="h3d-row"><label>Lip-sync audio</label><span class="h3d-files pmaster"></span><button class="small setmaster">Upload…</button>
-          <label>starts at</label><input class="num moff" type="number" step="0.01" title="seconds into the audio file where segment 1 begins"/><span class="hint">s</span></div>
-        <div class="hint">One recording for the whole film. Segments set to "Lip sync: master audio" use their part of it, worked out from the timeline.</div>
       </div></details>
-      <div class="h3d-strip"></div>
+      <div class="h3d-tl"><div class="tlmain">
+          <div class="h3d-strip"></div>
+          <div class="h3d-audio"><canvas class="wave" height="34"></canvas><div class="aover"></div></div>
+          <div class="h3d-ruler"></div>
+        </div><div class="h3d-add" title="add a segment">+</div></div>
+      <div class="h3d-row arow"><label class="sec-l">🎵 Audio track</label><span class="h3d-files amaster"></span>
+        <button class="small setmaster">Upload audio…</button><button class="small split" title="cut the timeline into segments of up to 15 s that together cover the whole audio, all lip-synced">✂ Split into segments to fit audio</button>
+        <span class="hint ainfo"></span></div>
       <div class="h3d-card">
         <div class="h3d-row"><b class="segtitle"></b><label>Length</label><input class="num sec" type="number" min="1" max="15" step="0.25"/><span class="hint">s</span>
           <span style="flex:1"></span>
@@ -415,10 +427,7 @@ class Desk {
         <div class="h3d-row"><label class="sec-l">🎙 Voices</label><button class="small addvoice">+ Add</button>
           <span class="hint">voice to copy, up to 3 · S1/S2/S3 = whose voice · 🔗 = every segment</span></div>
         <div class="h3d-files svpool"></div>
-        <div class="h3d-row"><label class="sec-l">👄 Lip sync</label><select class="slock">
-            <option value="off">Off: H3 makes its own sound</option><option value="master">On: the lip-sync audio at this point</option><option value="file">On: a separate audio file</option></select>
-          <span class="h3d-files slfile"></span><label class="lsl">from</label><input class="num lstart" type="number" step="0.01"/><span class="hint lsl">s</span>
-          <button class="small fit" title="make this segment as long as its audio">Fit length to audio</button></div>
+        <div class="h3d-row"><label class="sec-l">👄 Lip sync</label><label style="font-weight:normal"><input type="checkbox" class="slock"/> follow the audio track</label></div>
         <div class="lockinfo hint"></div>
         <div class="h3d-row"><label class="sec-l">✍ Prompt</label><span style="flex:1"></span>
           <button class="small tpl" title="fill the box with a prompt skeleton, beat times already worked out for this segment's length">Insert starter prompt</button></div>
@@ -459,8 +468,7 @@ class Desk {
     $(".ris").onchange = (e) => { this.sb.ref_image_size = e.target.value; sv(); };
     $(".addref").onclick = guard(async () => { const n = await upload("image/*"); if (n) { this.addImage(n); sv(); } });
     $(".addvoice").onclick = guard(async () => { const n = await upload("audio/*"); if (n) { this.addVoiceFile(n); sv(); } });
-    $(".setmaster").onclick = guard(async () => { const n = await upload("audio/*"); if (n) { this.sb.master_audio = n; sv(); } });
-    $(".moff").onchange = (e) => { this.sb.master_offset = +e.target.value || 0; sv(); };
+    $(".setmaster").onclick = guard(async () => { const n = await upload("audio/*"); if (n) { this.sb.master_audio = n; this.sb.master_offset = 0; sv(); } });
     // segment
     $(".name").oninput = (e) => { S().name = e.target.value; this.save(); this.renderStrip(); };
     $(".sec").onchange = (e) => { S().seconds = Math.max(1, Math.min(15, +e.target.value || 5)); sv(); };
@@ -474,15 +482,20 @@ class Desk {
     $(".up").onclick = () => this.move(-1);
     $(".down").onclick = () => this.move(1);
     $(".del").onclick = () => this.remove(this.sel + 1);
-    $(".slock").onchange = guard(async () => {
-      const v = $(".slock").value;
-      S().lock = v;
-      if (v === "file" && !S().lock_file) { const n = await upload("audio/*"); if (n) S().lock_file = n; else S().lock = "off"; }
+    $(".slock").onchange = (e) => {
+      S().lock = e.target.checked ? "master" : "off";
       sv();
-      if (v === "master" && !this.sb.master_audio) this.msg("Upload the lip-sync audio under ⚙ Project settings first.");
-    });
-    $(".lstart").onchange = (e) => { S().lock_start = +e.target.value || 0; sv(); };
-    $(".fit").onclick = guard(() => this.fitToAudio());
+      if (e.target.checked && !this.sb.master_audio) this.msg("Upload the audio track under the timeline first.");
+    };
+    $(".split").onclick = guard(() => this.splitToAudio());
+    $(".h3d-add").onclick = () => this.add();
+    const au = $(".h3d-audio");
+    au.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); });
+    au.addEventListener("drop", guard(async (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const f = [...(e.dataTransfer?.files || [])].find((x) => x.type.startsWith("audio/"));
+      if (f) { const n = await upload("", f); if (n) { this.sb.master_audio = n; this.sb.master_offset = 0; sv(); } }
+    }));
     // run
     $(".make").onclick = () => this.generate(this.sel + 1, false);
     $(".reroll").onclick = () => this.generate(this.sel + 1, true);
@@ -716,29 +729,113 @@ class Desk {
     this.save(); this.render();
     this.msg(`Shared voice ${v.file.split("/").pop()} with every segment` + (full ? ` (${full} list(s) already had 3 voices; skipped).` : "."));
   }
+  segStart(i) { return this.sb.segments.slice(0, i - 1).reduce((a, x, k) => a + this.kept(k + 1, x.seconds), 0) / FPS + (+this.sb.master_offset || 0); }
   renderStrip() {
-    const segs = this.sb.segments;
+    const segs = this.sb.segments, sb = this.sb;
     const total = segs.reduce((a, s, k) => a + this.kept(k + 1, s.seconds), 0) / FPS;
-    this.$(".tot").textContent = `${segs.length} segments · ${fmt(total)} · ${this.sb.width}×${this.sb.height} ×${(this.sb.scale || "2x").replace("x", "")}`;
+    const adur = sb.master_audio ? this.audioDur(sb.master_audio) : 0;
+    this.$(".tot").textContent = `${segs.length} segments · video ${fmt(total)}` + (sb.master_audio ? ` · audio ${adur ? fmt(adur) : "…"}` : "") + ` · ${sb.width}×${sb.height} ×${(sb.scale || "2x").replace("x", "")}`;
     this.$(".ch").textContent = this.chain() ? `chain: ${this.chain()}` : "no Motion Context Save Latent found";
+    const span = Math.max(total, adur || 0, 1);
     this.strip.innerHTML = "";
     segs.forEach((s, k) => {
       const i = k + 1, el = document.createElement("div"), made = this.made(i);
       const mine = this.status.clips.find((x) => x.index === i);
       const stale = made && this.status.clips.some((c) => c.index < i && c.mtime > mine.mtime);
       el.className = "h3d-seg" + (this.running === i ? " run" : this.okSet.has(i) ? " ok" : stale ? " stale" : made ? " made" : "") + (k === this.sel ? " sel" : "");
-      el.style.width = `${Math.max(46, (+s.seconds || 1) * 14)}px`;
+      const len = this.kept(i, s.seconds) / FPS;
+      el.style.width = `${(len / span) * 100}%`;
       const state = this.running === i ? "running" : this.okSet.has(i) ? "approved" : stale ? "older than the segment before it: remake" : made ? "made, not approved" : "not made";
-      const icons = (s.lock && s.lock !== "off" ? "🔒" : "") + (this.segVoices(s).length ? "🎙" : "") + ((s.pick || []).length ? "🖼" : "");
-      el.title = `${i}. ${s.name || ""}\n${state}${this.versions(i).length ? `\n${this.versions(i).length} older take(s)` : ""}`;
-      el.innerHTML = `<span class="ic">${icons}</span><div class="t">${i}. ${esc(s.name)}</div><div class="d">${fmt(+s.seconds || 0)}${this.okSet.has(i) ? " ✓" : ""}</div>`;
+      const icons = (s.lock && s.lock !== "off" ? "👄" : "") + (this.segVoices(s).length ? "🎙" : "") + ((s.pick || []).length ? "🖼" : "");
+      const st = this.segStart(i) - (+sb.master_offset || 0);
+      el.title = `Segment ${i}${s.name ? ` · ${s.name}` : ""}\n${fmt(st)} – ${fmt(st + len)} in the film\n${state}${this.versions(i).length ? `\n${this.versions(i).length} older take(s)` : ""}`;
+      el.innerHTML = `<span class="ic">${icons}</span><div class="t">${i}${s.name ? ". " + esc(s.name) : ""}</div><div class="d">${fmt(len)}${this.okSet.has(i) ? " ✓" : ""}</div>`;
       el.onclick = () => { this.sel = k; this.compare = null; this.render(); };
       this.strip.appendChild(el);
     });
-    const add = document.createElement("div");
-    add.className = "h3d-add"; add.textContent = "+"; add.title = "add a segment";
-    add.onclick = () => this.add();
-    this.strip.appendChild(add);
+    // ruler
+    const ruler = this.$(".h3d-ruler"), stepT = span > 90 ? 15 : span > 40 ? 10 : 5;
+    ruler.innerHTML = "";
+    for (let t = 0; t <= span + 0.001; t += stepT) {
+      const m = document.createElement("span"); m.style.left = `${(t / span) * 100}%`; m.textContent = `${t}s`; ruler.appendChild(m);
+    }
+    this.drawAudio(span, total, adur);
+  }
+  audioDur(file) {
+    this.adurs ??= {};
+    if (this.adurs[file] == null) {
+      this.adurs[file] = 0;
+      this.loadPeaks(file).then(() => this.renderStrip()).catch((e) => this.msg("Could not read the audio: " + e));
+    }
+    return this.adurs[file];
+  }
+  async loadPeaks(file) {
+    const buf = await (await fetch(inputUrl(file))).arrayBuffer();
+    const ac = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 2, 44100);
+    const ab = await ac.decodeAudioData(buf);
+    const ch = ab.getChannelData(0), N = 1200, per = Math.max(1, Math.floor(ch.length / N)), peaks = new Float32Array(N);
+    for (let k = 0; k < N; k++) { let m = 0; for (let j = k * per, e = Math.min(ch.length, j + per); j < e; j++) { const v = Math.abs(ch[j]); if (v > m) m = v; } peaks[k] = m; }
+    this.peaks ??= {}; this.peaks[file] = peaks; this.adurs[file] = ab.duration;
+  }
+  drawAudio(span, total, adur) {
+    const box = this.$(".h3d-audio"), cv = this.$(".wave"), sb = this.sb;
+    box.style.display = sb.master_audio ? "" : "none";
+    const info = this.$(".ainfo");
+    if (!sb.master_audio) { info.textContent = "upload a recording to lip-sync the film to it (or drop an audio file here)"; return; }
+    const W = Math.max(50, box.clientWidth || 500), H = 34;
+    cv.width = W; cv.style.width = "100%";
+    const g = cv.getContext("2d"); g.clearRect(0, 0, W, H);
+    const off = +sb.master_offset || 0, peaks = this.peaks?.[sb.master_audio];
+    const x = (t) => (t / span) * W;
+    // lip-synced segments: tint their slice of the audio
+    sb.segments.forEach((s, k) => {
+      const i = k + 1, a = this.segStart(i) - off, b = a + this.kept(i, s.seconds) / FPS;
+      if (s.lock === "master") { g.fillStyle = k === this.sel ? "#3d5f8f" : "#2b3f5c"; g.fillRect(x(a), 0, x(b) - x(a), H); }
+      g.fillStyle = "#888"; g.fillRect(Math.round(x(b)) - 1, 0, 1, H);
+    });
+    if (peaks && adur) {
+      g.fillStyle = "#9fd0a0";
+      const aw = x(adur - off);
+      for (let px = 0; px < aw; px++) {
+        const t = off + (px / W) * span, k = Math.min(peaks.length - 1, Math.floor((t / adur) * peaks.length));
+        const h = Math.max(1, peaks[k] * (H - 4)); g.fillRect(px, (H - h) / 2, 1, h);
+      }
+    }
+    const over = this.$(".aover");
+    if (adur) {
+      const diff = total - (adur - off);
+      info.textContent = Math.abs(diff) < 0.75 ? `video ${fmt(total)} covers the audio (${fmt(adur - off)})`
+        : diff < 0 ? `audio ${fmt(adur - off)} · video ${fmt(total)}: ${fmt(-diff)} of audio has no video yet`
+        : `video ${fmt(total)} runs ${fmt(diff)} past the end of the audio (${fmt(adur - off)})`;
+      over.style.left = `${(Math.min(total, adur - off) / span) * 100}%`;
+      over.style.width = `${(Math.abs(total - (adur - off)) / span) * 100}%`;
+      over.style.display = Math.abs(diff) < 0.75 ? "none" : "";
+    } else info.textContent = "reading the audio…";
+  }
+  async splitToAudio() {
+    const sb = this.sb, file = sb.master_audio;
+    if (!file) return this.msg("Upload the audio track first.");
+    let dur = this.adurs?.[file];
+    if (!dur) { await this.loadPeaks(file); dur = this.adurs[file]; }
+    dur -= +sb.master_offset || 0;
+    // the film is 5 + 17·U frames long (segment 1 keeps 17n+5, every later one 17n): cover the audio, max 21 units (~15 s) a segment
+    const U = Math.max(3, Math.ceil((dur * FPS - 5) / 17)), MAX = 21, MIN = 3;
+    const units = [];
+    let left = U;
+    while (left > 0) { const u = Math.min(MAX, left); units.push(u); left -= u; }
+    if (units.length > 1 && units[units.length - 1] < MIN) { const need = MIN - units[units.length - 1]; units[units.length - 1] += need; units[units.length - 2] -= need; }
+    const segs = sb.segments;
+    const busy = segs.slice(units.length).filter((x) => (x.prompt || "").trim());
+    if (busy.length) return this.msg(`The audio needs ${units.length} segment(s), but segments after ${units.length} already have prompts. Delete or move them first.`);
+    const changed = segs.slice(0, units.length).some((x, k) => this.made(k + 1) && this.kept(k + 1, x.seconds) !== (k === 0 ? 17 * units[k] + 5 : 17 * units[k]));
+    if (changed && !confirm("Some segments already made will change length and must be made again. Continue?")) return;
+    sb.segments = segs.slice(0, units.length);
+    while (sb.segments.length < units.length) sb.segments.push(this.blank());
+    sb.segments.forEach((x, k) => { x.seconds = Math.round(((17 * units[k] + 5) / FPS) * 1000) / 1000; x.lock = "master"; });
+    this.sel = Math.min(this.sel, sb.segments.length - 1);
+    this.save(); this.render();
+    const total = sb.segments.reduce((a, x, k) => a + this.kept(k + 1, x.seconds), 0) / FPS;
+    this.msg(`Split into ${units.length} segment(s): ${sb.segments.map((x, k) => fmt(this.kept(k + 1, x.seconds) / FPS)).join(" + ")} = ${fmt(total)} for ${fmt(dur)} of audio. All lip-synced.`);
   }
   render() {
     if (!this.root) return;
@@ -748,8 +845,9 @@ class Desk {
     // project
     setv($(".preset"), sb.preset || "custom"); setv($(".pw"), sb.width); setv($(".ph"), sb.height);
     setv($(".scale"), sb.scale || "2x"); setv($(".psteps"), String(sb.steps || 1)); setv($(".ris"), sb.ref_image_size || "match");
-    setv($(".moff"), sb.master_offset || 0);
-    this.fill($(".pmaster"), sb.master_audio ? [sb.master_audio] : [], () => { sb.master_audio = ""; this.save(); this.render(); });
+    this.fill($(".amaster"), sb.master_audio ? [sb.master_audio] : [], () => { sb.master_audio = ""; this.save(); this.render(); });
+    $(".setmaster").textContent = sb.master_audio ? "Replace…" : "Upload audio…";
+    $(".split").style.display = sb.master_audio ? "" : "none";
     // segment
     $(".segtitle").textContent = `Segment ${i}`;
     setv($(".name"), s.name || ""); setv($(".sec"), s.seconds); setv($(".steps"), String(s.steps || 0)); setv($(".seed"), s.seed);
@@ -757,18 +855,13 @@ class Desk {
     if (document.activeElement !== this.ta) this.ta.value = s.prompt || "";
     this.renderPool($(".spool"), s);
     this.renderVPool($(".svpool"), s);
-    setv($(".slock"), s.lock || "off");
-    const lf = s.lock === "file";
-    this.fill($(".slfile"), lf && s.lock_file ? [s.lock_file] : [], () => { s.lock_file = ""; s.lock = "off"; this.save(); this.render(); });
-    this.root.querySelectorAll(".lsl").forEach((x) => (x.style.display = lf ? "" : "none")); $(".lstart").style.display = lf ? "" : "none";
-    setv($(".lstart"), s.lock_start || 0);
-    $(".fit").style.display = s.lock && s.lock !== "off" ? "" : "none";
+    $(".slock").checked = !!s.lock && s.lock !== "off";
     let info = "";
     if (s.lock === "master") {
-      const st = this.sb.segments.slice(0, i - 1).reduce((a, x, k) => a + this.kept(k + 1, x.seconds), 0) / FPS + (+sb.master_offset || 0);
-      info = sb.master_audio ? `Uses the lip-sync audio from ${fmt(st)} to ${fmt(st + this.kept(i, s.seconds) / FPS)}. The mouth follows it; H3 adds no sound of its own.`
-        : "Upload the lip-sync audio under ⚙ Project settings first.";
-    } else if (lf) info = s.lock_file ? "The mouth follows this file from the time you set; H3 adds no sound of its own." : "";
+      const st = this.segStart(i);
+      info = sb.master_audio ? `Uses the audio track from ${fmt(st)} to ${fmt(st + this.kept(i, s.seconds) / FPS)}. The mouth follows it; H3 adds no sound of its own.`
+        : "Upload the audio track under the timeline first.";
+    } else if (s.lock === "file") info = `Follows its own file ${s.lock_file || ""} (older setup). Untick and tick again to use the audio track instead.`;
     $(".lockinfo").textContent = info;
     // buttons
     const busy = this.running != null;
