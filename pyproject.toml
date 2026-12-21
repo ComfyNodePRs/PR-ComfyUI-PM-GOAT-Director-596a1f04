@@ -9,8 +9,8 @@ keywords = ["comfyui", "minimax-h3", "long-take", "one-take", "one-shot", "story
 dependencies = []
 
 [project.urls]
-Repository = "https://github.com/promptmasterylabs-bit/ComfyUI-PM-GOAT-Director"
-"Bug Tracker" = "https://github.com/promptmasterylabs-bit/ComfyUI-PM-GOAT-Director/issues"
+Repository = "https://github.com/promptmastery/ComfyUI-PM-GOAT-Director"
+"Bug Tracker" = "https://github.com/promptmastery/ComfyUI-PM-GOAT-Director/issues"
 
 [tool.comfy]
 PublisherId = "promptmastery"
