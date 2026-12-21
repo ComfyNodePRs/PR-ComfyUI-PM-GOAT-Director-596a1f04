@@ -15,4 +15,4 @@ Repository = "https://github.com/promptmastery/ComfyUI-PM-GOAT-Director"
 [tool.comfy]
 PublisherId = "promptmastery"
 DisplayName = "PM GOAT Director"
-Icon = ""
+Icon = "https://raw.githubusercontent.com/promptmastery/ComfyUI-PM-GOAT-Director/master/assets/icon.png"
