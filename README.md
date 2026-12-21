@@ -90,13 +90,27 @@ starts ~1.6 s earlier (the context length), under the held frames.
 ## Requirements
 
 - ComfyUI with MiniMax H3 support
-- [ComfyUI-H3-Motion-Context](https://github.com/NikoDemon80/ComfyUI-H3-Motion-Context) 0.9.2 or later
+- [ComfyUI-H3-Motion-Context](https://github.com/NikoDemon80/ComfyUI-H3-Motion-Context) 0.9.3 or later by
+  NikoDemon80. It provides the chain nodes and **H3 Chain Upscale**, the upscale node at the end of the example
+  workflow. The upscale node is part of Motion Context, not of this pack.
 - [Comfyui-MMH3-UltimateUpscale](https://github.com/bbaudio-2025/Comfyui-MMH3-UltimateUpscale) (used by H3 Chain Upscale)
+- [ComfyUI-KJNodes](https://github.com/kijai/ComfyUI-KJNodes) (the SageAttention patch in the example workflow)
 
 ## Example workflow
 
-`example_workflows/PM_GOAT_Director_Singularity.json`: the desk wired to H3 Motion Context, Audio Lock and H3
-Chain Upscale, on the Singularity ref2va v2 model with the Pika Flex and DMD 8-step LoRAs.
+`example_workflows/PM_GOAT_Director.json`: the desk wired to H3 Motion Context, Audio Lock and H3 Chain Upscale,
+on a hybrid of the official FL2VA and Ref2VA models with the Pika Flex and DMD 8-step LoRAs. Open it, fill in the desk and
+run one segment at a time.
+
+| File | Folder | Download |
+|---|---|---|
+| `minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors` | `diffusion_models` | [smhfacct/Minimax-H3-fl2va-ref2va-hybrid-models](https://huggingface.co/smhfacct/Minimax-H3-fl2va-ref2va-hybrid-models) |
+| `qwen3vl_32b_minimax_h3_int8_convrot.safetensors` | `text_encoders` | [Comfy-Org/MiniMax-H3](https://huggingface.co/Comfy-Org/MiniMax-H3) |
+| `minimax_h3_video_vae_int8_convrot.safetensors` | `vae` | [Comfy-Org/MiniMax-H3](https://huggingface.co/Comfy-Org/MiniMax-H3) |
+| `minimax_h3_audio_vae_fp32.safetensors` | `vae` | [Comfy-Org/MiniMax-H3](https://huggingface.co/Comfy-Org/MiniMax-H3) |
+| `pika_h3_flex_ref2va_v1_bf16.safetensors` | `loras` | [Comfy-Org/MiniMax-H3](https://huggingface.co/Comfy-Org/MiniMax-H3) |
+| `minimax_h3_dmd_ref2va_8step_turbo_pruned.safetensors` | `loras` | [Hugging Face](https://huggingface.co/RunningHubAI/rh-minimax-h3-dmd-ref2va-8step-turbo-pruned.safetensors-lora) |
+| `minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors` | `latent_upscale_models` | [LBH-123-AI/Minimax_h3_latent_Upscaler](https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler) |
 
 ## License
 

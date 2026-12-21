@@ -1,7 +1,7 @@
 [project]
 name = "comfyui-pm-goat-director"
 description = "PM GOAT Director: a storyboard desk for endless one-take MiniMax H3 videos. Write every segment's prompt, length and seed in one panel, make one segment at a time, keep every take, swap takes, check every seam in a full-screen preview and export the movie. Lip sync to an uploaded track, image and voice references. Runs on top of H3 Motion Context by NikoDemon80."
-version = "1.0.0"
+version = "1.0.1"
 license = { file = "LICENSE" }
 readme = "README.md"
 requires-python = ">=3.10"
