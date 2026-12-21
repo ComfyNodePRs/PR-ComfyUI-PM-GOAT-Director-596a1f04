@@ -305,24 +305,32 @@ def _status(chain, upscale_folder):
         if os.path.isfile(os.path.join(d, "meta.json")):
             meta = json.load(open(os.path.join(d, "meta.json"), encoding="utf-8"))
         res["versions"].setdefault(idx, []).append(
-            {"id": os.path.basename(d), "seed": meta.get("seed"), "video": _vid(out, mp4s[0]) if mp4s else None})
+            {"id": os.path.basename(d), "seed": meta.get("seed"), "ph": meta.get("ph"), "made": meta.get("made"),
+             "parent": meta.get("parent"),
+             "video": _vid(out, mp4s[0]) if mp4s else None})
     return res
 
 
-def _archive(chain, upscale_folder, index, seed=None):
+def _archive(chain, upscale_folder, index, seed=None, ph=None, made_at=None, parent=None):
     """Copy the current take of a segment (latent + upscaled clip) into the chain's _versions folder."""
     out, chain_dir, up_dir = _dirs(chain, upscale_folder)
     lat = os.path.join(chain_dir, f"clip_{index:05d}.safetensors")
     if not os.path.isfile(lat):
         return None
     vid = time.strftime("%m%d-%H%M%S")
-    dst = os.path.join(chain_dir, "_versions", f"clip_{index:05d}", vid)
-    os.makedirs(dst, exist_ok=True)
+    root = os.path.join(chain_dir, "_versions", f"clip_{index:05d}")
+    k = 1
+    while os.path.exists(os.path.join(root, vid if k == 1 else f"{vid}-{k}")):   # two swaps in one second
+        k += 1
+    vid = vid if k == 1 else f"{vid}-{k}"
+    dst = os.path.join(root, vid)
+    os.makedirs(dst)
     shutil.copy2(lat, dst)
     up = os.path.join(up_dir, f"clip_{index:05d}") if up_dir else None
     if up and os.path.isdir(up):
         shutil.copytree(up, os.path.join(dst, "up"), ignore=shutil.ignore_patterns("frames", "*.png"))
-    json.dump({"seed": seed, "time": time.time()}, open(os.path.join(dst, "meta.json"), "w"))
+    json.dump({"seed": seed, "ph": ph, "made": made_at or os.path.getmtime(lat), "parent": parent, "time": time.time()},
+              open(os.path.join(dst, "meta.json"), "w"))
     return vid
 
 
@@ -336,6 +344,95 @@ def _restore(chain, upscale_folder, index, version):
         dst = os.path.join(up_dir, f"clip_{index:05d}")
         shutil.rmtree(dst, ignore_errors=True)
         shutil.copytree(os.path.join(src, "up"), dst)
+    shutil.rmtree(src)      # a swap: the picked take is the current one now, the old current one is archived
+    return True
+
+
+# ---------------------------------------------------------------- projects
+# Every project lives in output/PM-GOAT/<name>/: chain/ (the latents), video/ (the upscaled clips and the movie)
+# and storyboard.json (the panel's storyboard, so a project can be opened again in any workflow).
+PROJECT_ROOT = "PM-GOAT"
+_NAME_BAD = set('<>:"/\\|?*')
+
+
+def _proj_root():
+    root = os.path.join(folder_paths.get_output_directory(), PROJECT_ROOT)
+    os.makedirs(root, exist_ok=True)
+    return root
+
+
+def _proj_dir(name):
+    name = str(name or "").strip()
+    if not name or name.startswith(".") or name.startswith("_") or any(c in _NAME_BAD for c in name) or len(name) > 80:
+        raise ValueError("Project names use letters, numbers, - and _ (no / \\ : * ? \" < > |).")
+    d = _safe(_proj_root(), name)
+    if not d:
+        raise ValueError("bad project name")
+    return d
+
+
+def _proj_list():
+    out = []
+    for d in sorted(glob.glob(os.path.join(_proj_root(), "*"))):
+        n = os.path.basename(d)
+        if not os.path.isdir(d) or n.startswith((".", "_")):
+            continue
+        clips = len(glob.glob(os.path.join(d, "chain", "clip_*.safetensors")))
+        sbp = os.path.join(d, "storyboard.json")
+        out.append({"name": n, "clips": clips,
+                    "mtime": os.path.getmtime(sbp if os.path.isfile(sbp) else d)})
+    out.sort(key=lambda x: -x["mtime"])
+    return out
+
+
+def _recycle(path):
+    """Move a file or folder to the Windows Recycle Bin (recoverable). Elsewhere: into output/PM-GOAT/_deleted/."""
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        class SHFILEOPSTRUCTW(ctypes.Structure):
+            _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", wintypes.LPCWSTR),
+                        ("pTo", wintypes.LPCWSTR), ("fFlags", ctypes.c_ushort), ("fAnyOperationsAborted", wintypes.BOOL),
+                        ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", wintypes.LPCWSTR)]
+        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT, FOF_NOERRORUI = 3, 0x40, 0x10, 0x4, 0x400
+        op = SHFILEOPSTRUCTW(None, FO_DELETE, os.path.abspath(path) + "\0\0", None,
+                             FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI, False, None, None)
+        rc = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+        if rc != 0 or os.path.exists(path):
+            raise OSError(f"could not move it to the Recycle Bin (code {rc})")
+        return "Recycle Bin"
+    dst = os.path.join(_proj_root(), "_deleted", os.path.basename(path) + time.strftime("-%Y%m%d-%H%M%S"))
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    shutil.move(path, dst)
+    return dst
+
+
+def _drop(chain, upscale_folder, index, version=None, promote=None):
+    """Delete one take of a segment (to the Recycle Bin). version: an older take. No version: the current take;
+    promote: the older take that becomes current in its place (none: the segment goes back to not made)."""
+    out, chain_dir, up_dir = _dirs(chain, upscale_folder)
+    vroot = os.path.join(chain_dir, "_versions", f"clip_{index:05d}")
+    if version:
+        src = _safe(vroot, version)
+        if not src or not os.path.isdir(src):
+            raise ValueError("no such take")
+        _recycle(src)
+        return True
+    lat = os.path.join(chain_dir, f"clip_{index:05d}.safetensors")
+    up = os.path.join(up_dir, f"clip_{index:05d}") if up_dir else None
+    src = _safe(vroot, promote) if promote else None
+    if promote and (not src or not os.path.isdir(src)):
+        raise ValueError("no such take to promote")
+    if os.path.isfile(lat):
+        _recycle(lat)
+    if up and os.path.isdir(up):
+        _recycle(up)
+    if src:
+        shutil.copy2(os.path.join(src, f"clip_{index:05d}.safetensors"), lat)
+        if up and os.path.isdir(os.path.join(src, "up")):
+            shutil.copytree(os.path.join(src, "up"), up)
+        shutil.rmtree(src)          # it is the current take now, not an older one
     return True
 
 
@@ -369,6 +466,46 @@ def register_routes():
         except Exception as e:
             return web.json_response({"error": str(e)}, status=400)
 
+    @server.routes.get("/h3_director/projects")
+    async def projects(request):
+        return web.json_response({"root": PROJECT_ROOT, "projects": _proj_list()})
+
+    @server.routes.post("/h3_director/project")
+    async def project(request):
+        if not same_origin(request):
+            return web.json_response({"error": "cross-origin"}, status=403)
+        b = await request.json()
+        act = b.get("action")
+        try:
+            d = _proj_dir(b.get("name"))
+            if act == "create":
+                if os.path.exists(d):
+                    raise ValueError("A project with that name already exists: open it, or pick another name.")
+                os.makedirs(os.path.join(d, "chain"))
+                os.makedirs(os.path.join(d, "video"))
+                return web.json_response({"ok": True})
+            if act == "save":
+                if not os.path.isdir(d):
+                    raise ValueError("no such project")
+                tmp = os.path.join(d, "storyboard.json.tmp")
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.write(str(b.get("storyboard") or "{}"))
+                os.replace(tmp, os.path.join(d, "storyboard.json"))
+                return web.json_response({"ok": True})
+            if act == "open":
+                sbp = os.path.join(d, "storyboard.json")
+                if not os.path.isdir(d):
+                    raise ValueError("no such project")
+                txt = open(sbp, encoding="utf-8").read() if os.path.isfile(sbp) else ""
+                return web.json_response({"storyboard": txt})
+            if act == "delete":
+                if not os.path.isdir(d):
+                    raise ValueError("no such project")
+                return web.json_response({"to": _recycle(d)})
+        except Exception as e:
+            return web.json_response({"error": str(e)}, status=400)
+        return web.json_response({"error": "unknown action"}, status=400)
+
     @server.routes.post("/h3_director/version")
     async def version(request):
         if not same_origin(request):
@@ -378,9 +515,11 @@ def register_routes():
         uf = str(b.get("upscale_folder", "") or "")
         try:
             if b.get("action") == "archive":
-                return web.json_response({"id": _archive(chain, uf, int(b["index"]), b.get("seed"))})
+                return web.json_response({"id": _archive(chain, uf, int(b["index"]), b.get("seed"), b.get("ph"), b.get("made"), b.get("parent"))})
+            if b.get("action") == "drop":
+                return web.json_response({"ok": _drop(chain, uf, int(b["index"]), b.get("version"), b.get("promote"))})
             if b.get("action") == "restore":
-                _archive(chain, uf, int(b["index"]), b.get("seed"))
+                _archive(chain, uf, int(b["index"]), b.get("seed"), b.get("ph"), b.get("made"), b.get("parent"))
                 return web.json_response({"ok": _restore(chain, uf, int(b["index"]), str(b["version"]))})
         except Exception as e:
             return web.json_response({"error": str(e)}, status=400)
@@ -388,4 +527,4 @@ def register_routes():
 
 
 NODE_CLASS_MAPPINGS = {"H3DirectorDesk": H3DirectorDesk, "H3DirectorAudioLock": H3DirectorAudioLock}
-NODE_DISPLAY_NAME_MAPPINGS = {"H3DirectorDesk": "H3 Director Desk", "H3DirectorAudioLock": "H3 Director Audio Lock"}
+NODE_DISPLAY_NAME_MAPPINGS = {"H3DirectorDesk": "🐐 PM GOAT Director", "H3DirectorAudioLock": "🐐 PM GOAT Director · Audio Lock"}

@@ -1,4 +1,4 @@
-"""H3 Director Desk: a storyboard timeline for chained MiniMax H3 long takes (drives H3 Motion Context)."""
+"""PM GOAT Director: a storyboard desk for endless one-take MiniMax H3 videos (drives H3 Motion Context)."""
 from .director import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS, register_routes
 
 WEB_DIRECTORY = "./web"

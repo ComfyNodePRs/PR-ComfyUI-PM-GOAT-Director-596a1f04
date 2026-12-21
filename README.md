@@ -1,7 +1,13 @@
-# H3 Director Desk
+# 🐐 PM GOAT Director
 
-A storyboard timeline for long one-take MiniMax H3 videos (30 s, 60 s and longer), built on
+A storyboard desk for endless one-take MiniMax H3 videos (30 s, 60 s and longer), built on
 [H3 Motion Context](https://github.com/NikoDemon80/ComfyUI-H3-Motion-Context) by NikoDemon80.
+Made by [Prompt Mastery](https://www.youtube.com/@promptmastery).
+
+- **Unlimited length**: chain as many segments as you like into one continuous shot.
+- **Lip sync** to an uploaded track, segment by segment.
+- **Image and voice references** for every segment.
+- **Fix one segment** without touching the rest: every take is kept, and any take can be swapped back in.
 
 Write the whole take as a list of segments, each with its own prompt, length and seed. Then make it
 **one segment at a time**: make segment 1, watch it in the panel, re-roll it until it is right, approve it,
@@ -9,6 +15,11 @@ and only then make segment 2, which continues from the approved segment. A bad s
 that segment only. Everything before it stays as approved.
 
 ## The panel
+
+**Project bar**
+- 🆕 **New project**, open a project from the list, 🗑 **Delete project** (goes to the Recycle Bin).
+- Each project lives in `output/PM-GOAT/<name>/`: `chain/` (latents and takes), `video/` (the clips and the
+  movie) and `storyboard.json`. The desk points every save, load and upscale node at that folder for you.
 
 **⚙ Project settings (all segments)**
 - Resolution: Fast 960×544 (→ 1920×1088 after upscale), Pro 1280×720, 9:16, 1:1 or custom.
@@ -31,8 +42,12 @@ that segment only. Everything before it stays as approved.
 - 🎙 **Voices**: up to 3 voice-timbre references, each set to a subject (S1-S3). 🔗 shares one with every
   segment.
 - 👄 **Lip sync**: tick to make this segment follow the audio track under it.
-- ✍ **Prompt**: type `@` to insert `<Picture k>` / `<Audio k>` with thumbnails. **Insert starter prompt**
-  fills in a skeleton with this segment's beat times already worked out.
+- ✍ **Prompt**: type `@` to insert `<Picture k>` / `<Audio k>` with thumbnails. From segment 2 on,
+  **+ Continue line** puts the line that joins it to the segment before at the top. The grey timing line above the
+  box shows which seconds continue the previous segment, which are new, and which are trimmed at the join.
+- **Takes**: every make of this segment, oldest first. ⭐ **Use this take** swaps it in, ⇆ **Side by side with
+  current** compares two takes, ⛶ **Full screen**, 🗑 deletes a take (to the Recycle Bin). A take with the same
+  seed and prompt as another is flagged.
 - **More options**: detail for this segment only, seed (🎲 = new random seed), note.
 
 **Buttons**
@@ -40,15 +55,19 @@ that segment only. Everything before it stays as approved.
   take is kept). **✓ Approve → next** approves it and moves on.
 - **⏩ Make all remaining** makes every segment left in one go and approves each as it goes. **■ Stop**.
 - **🎬 Build movie** joins all approved segments into one file. **Play movie** plays it in the panel.
+- **🎞 Preview & pick** opens a full-screen window. Left: every take of every segment; click one to put it into the
+  film. Right: the whole film joined, with seam markers. ◀ Seam / Seam ▶ jump between joins, 🔍 Freeze seam
+  steps through one join frame by frame, and a red seam marks a segment made from a different take of the one
+  before it. 🎬 **Export movie** writes the final file.
 - **Import JSON / Copy JSON** move a whole storyboard in or out.
 
 ## Nodes
 
-**H3 Director Desk** builds the current segment's Reference to Video conditioning and AV latent itself (so the
+**🐐 PM GOAT Director** builds the current segment's Reference to Video conditioning and AV latent itself (so the
 resolution, reference images and voice references come from the storyboard), and outputs `positive`,
 `latent`, `seed`, `prompt`, `segment`, `width`, `height`, `length`.
 
-**H3 Director Audio Lock** goes between H3 Motion Context and the sampler. On a lip-synced segment it puts the
+**🐐 PM GOAT Director · Audio Lock** goes between H3 Motion Context and the sampler. On a lip-synced segment it puts the
 exact slice of the audio track into the latent and keeps it clean, so H3 only draws the picture, lip-synced to
 it. It replaces only the audio half of the noise mask, so Motion Context's hold on the joined frames is kept.
 On other segments it passes everything through.
@@ -59,8 +78,8 @@ starts ~1.6 s earlier (the context length), under the held frames.
 ## Writing segment prompts
 
 - From segment 2 on, the first ~1.6 s (39 frames, the context length) are the held end of the previous segment.
-  Write that beat as "keeps moving exactly as before", start the summary with "already in progress", and put
-  the new action after it. Insert starter prompt does this for you.
+  Start with **+ Continue line**, describe that first beat as the same motion carrying on, and put the new
+  action after it.
 - The last ~0.7 s of every segment is remade by the next segment. Keep it uneventful.
 - Fit the length to the action: 4-5 beats for a 15 s segment, fewer for 10 s or 4 s. Do not pad.
 - In a segment with no dialogue, keep any mention of a voice out of the sound description, or the character
@@ -73,6 +92,11 @@ starts ~1.6 s earlier (the context length), under the held frames.
 - ComfyUI with MiniMax H3 support
 - [ComfyUI-H3-Motion-Context](https://github.com/NikoDemon80/ComfyUI-H3-Motion-Context) 0.9.2 or later
 - [Comfyui-MMH3-UltimateUpscale](https://github.com/bbaudio-2025/Comfyui-MMH3-UltimateUpscale) (used by H3 Chain Upscale)
+
+## Example workflow
+
+`example_workflows/PM_GOAT_Director_Singularity.json`: the desk wired to H3 Motion Context, Audio Lock and H3
+Chain Upscale, on the Singularity ref2va v2 model with the Pika Flex and DMD 8-step LoRAs.
 
 ## License
 

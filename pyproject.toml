@@ -1,16 +1,18 @@
 [project]
-name = "comfyui-h3-director"
-description = "H3 Director Desk: a storyboard timeline for long one-take MiniMax H3 videos. Write every segment's prompt, length and seed in one panel, then make, re-roll and approve one segment at a time on top of H3 Motion Context."
-version = "0.2.1"
+name = "comfyui-pm-goat-director"
+description = "PM GOAT Director: a storyboard desk for endless one-take MiniMax H3 videos. Write every segment's prompt, length and seed in one panel, make one segment at a time, keep every take, swap takes, check every seam in a full-screen preview and export the movie. Lip sync to an uploaded track, image and voice references. Runs on top of H3 Motion Context by NikoDemon80."
+version = "1.0.0"
 license = { file = "LICENSE" }
 readme = "README.md"
 requires-python = ">=3.10"
-keywords = ["comfyui", "minimax-h3", "long-take", "one-shot", "storyboard", "video-continuation"]
+keywords = ["comfyui", "minimax-h3", "long-take", "one-take", "one-shot", "storyboard", "video-continuation", "lip-sync"]
 dependencies = []
 
 [project.urls]
-Repository = "https://github.com/OWNER/ComfyUI-H3-Director"
+Repository = "https://github.com/promptmasterylabs-bit/ComfyUI-PM-GOAT-Director"
+"Bug Tracker" = "https://github.com/promptmasterylabs-bit/ComfyUI-PM-GOAT-Director/issues"
 
 [tool.comfy]
-PublisherId = "TODO-publisher-id"
-DisplayName = "H3 Director Desk"
+PublisherId = "promptmastery"
+DisplayName = "PM GOAT Director"
+Icon = ""
